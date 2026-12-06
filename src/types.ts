@@ -58,11 +58,41 @@ export interface SkillHalfLifeNode {
   category: string;
   tier: "Perennial Invariant" | "Architectural Core" | "Ephemeral Syntax";
   halfLifeYears: number;
+  projectedObsolescenceYear: number | null;
+  obsolescenceWindow: string;
+  futureProofReplacement: string;
   retention2030: number;
   retention2050: number;
   retention5026: number;
   automationExposure: number; // 0-100 (lower is safer)
   invariantAnchor: string;
+}
+
+export interface MonteCarloTimepoint {
+  label: string;
+  horizonYear: number;
+  yearsOut: number;
+  p10Score: number;
+  p50Score: number;
+  p90Score: number;
+}
+
+export interface MonteCarloRoleForecast {
+  roleTitle: string;
+  targetHorizon: string;
+  probabilityPct: number;
+  medianYearsToReach: number;
+  keyCatalyst: string;
+}
+
+export interface CareerMonteCarloData {
+  trialsCount: number;
+  annualSkillGrowthPct: number;
+  volatilityPct: number;
+  sharpeResilienceRatio: number;
+  timepoints: MonteCarloTimepoint[];
+  roleAdvancements: MonteCarloRoleForecast[];
+  upsideNote: string;
 }
 
 export interface ResilienceHorizonReport {
@@ -125,6 +155,7 @@ export interface FutureIntelligenceData {
     projected5026Resilience: number;
     steps: CareerDagStep[];
   };
+  monteCarloProjection?: CareerMonteCarloData;
   attestation: CryptographicAttestation;
   engineTrace: EngineTraceEntry[];
 }

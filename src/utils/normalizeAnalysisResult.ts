@@ -168,6 +168,11 @@ export function normalizeAnalysisResult(raw: any): AnalysisResult {
                     checksPassed: [],
                   },
             engineTrace: Array.isArray(input.futureIntelligence.engineTrace) ? input.futureIntelligence.engineTrace : [],
+            monteCarloProjection:
+              input.futureIntelligence.monteCarloProjection &&
+              typeof input.futureIntelligence.monteCarloProjection === "object"
+                ? input.futureIntelligence.monteCarloProjection
+                : undefined,
           }
         : undefined,
     atsMetadata: input.atsMetadata && typeof input.atsMetadata === "object" ? input.atsMetadata : {},

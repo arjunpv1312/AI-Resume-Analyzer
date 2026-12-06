@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { runCareerMonteCarloSimulation } from "../src/utils/monteCarloClient";
 
 export interface TokenIndex {
   tokenCount: number;
@@ -128,6 +129,9 @@ export function computeBm25Alignment(
 interface SkillDecayProfile {
   tier: "Perennial Invariant" | "Architectural Core" | "Ephemeral Syntax";
   halfLifeYears: number;
+  projectedObsolescenceYear: number | null;
+  obsolescenceWindow: string;
+  futureProofReplacement: string;
   automationExposure: number;
   invariantAnchor: string;
 }
@@ -138,6 +142,9 @@ const SKILL_DECAY_PROFILES: { test: RegExp; profile: SkillDecayProfile }[] = [
     profile: {
       tier: "Perennial Invariant",
       halfLifeYears: 500,
+      projectedObsolescenceYear: null,
+      obsolescenceWindow: "Perennial (3,000+ yrs)",
+      futureProofReplacement: "Formal Safety Invariants & Multi-Agent Governance Contracts",
       automationExposure: 12,
       invariantAnchor: "Epistemic Systems & Governance Reasoning",
     },
@@ -147,6 +154,9 @@ const SKILL_DECAY_PROFILES: { test: RegExp; profile: SkillDecayProfile }[] = [
     profile: {
       tier: "Architectural Core",
       halfLifeYears: 24,
+      projectedObsolescenceYear: 2046,
+      obsolescenceWindow: "~2046 (20 yrs)",
+      futureProofReplacement: "Causal Knowledge Graphs & Provable Verification Pipelines",
       automationExposure: 28,
       invariantAnchor: "Causal Modeling & Data Reliability Engineering",
     },
@@ -155,22 +165,52 @@ const SKILL_DECAY_PROFILES: { test: RegExp; profile: SkillDecayProfile }[] = [
     test: /aws|gcp|azure|cloud|kubernetes|k8s|docker|terraform|iac|ci\/cd|linux|rust|go|python|typescript/i,
     profile: {
       tier: "Architectural Core",
-      halfLifeYears: 12,
+      halfLifeYears: 14,
+      projectedObsolescenceYear: 2038,
+      obsolescenceWindow: "~2038 (12 yrs)",
+      futureProofReplacement: "Autonomous Intent-Driven Mesh & Immutable Compute Fabrics",
       automationExposure: 38,
       invariantAnchor: "Deterministic Infrastructure & Protocol Substrate",
     },
   },
+  {
+    test: /react|vue|angular|next\.js|tailwind|css|html|javascript|jquery|redux|bootstrap|sass/i,
+    profile: {
+      tier: "Ephemeral Syntax",
+      halfLifeYears: 5,
+      projectedObsolescenceYear: 2031,
+      obsolescenceWindow: "~2031 (5 yrs)",
+      futureProofReplacement: "Declarative Constraint Graphs & Epistemic UI State Synthesis",
+      automationExposure: 68,
+      invariantAnchor: "Human-Intent Interaction & Accessibility Invariants",
+    },
+  },
+  {
+    test: /node\.js|express|rest|graphql|java|spring|c\+\+|c#|php|ruby/i,
+    profile: {
+      tier: "Ephemeral Syntax",
+      halfLifeYears: 7,
+      projectedObsolescenceYear: 2033,
+      obsolescenceWindow: "~2033 (7 yrs)",
+      futureProofReplacement: "Zero-Trust Capability Protocols & Autonomous Service Meshes",
+      automationExposure: 61,
+      invariantAnchor: "Distributed Protocol Boundaries & Concurrency Safety",
+    },
+  },
 ];
 
-function classifySkillDecay(skill: string, category: string) {
+function classifySkillDecay(skill: string, category: string): SkillDecayProfile {
   for (const entry of SKILL_DECAY_PROFILES) {
     if (entry.test.test(skill) || entry.test.test(category)) {
       return entry.profile;
     }
   }
   return {
-    tier: "Ephemeral Syntax" as const,
+    tier: "Ephemeral Syntax",
     halfLifeYears: 5,
+    projectedObsolescenceYear: 2031,
+    obsolescenceWindow: "~2031 (5 yrs)",
+    futureProofReplacement: "First-Principles Domain Modeling & Autonomous Orchestration",
     automationExposure: 64,
     invariantAnchor: "Translate framework syntax into system-level design abstractions",
   };
@@ -399,6 +439,9 @@ export function buildFutureIntelligence(params: {
       category: profile.tier === "Perennial Invariant" ? "Invariant Reasoning" : profile.tier === "Architectural Core" ? "Systems Substrate" : "Tooling Layer",
       tier: profile.tier,
       halfLifeYears: profile.halfLifeYears,
+      projectedObsolescenceYear: profile.projectedObsolescenceYear,
+      obsolescenceWindow: profile.obsolescenceWindow,
+      futureProofReplacement: profile.futureProofReplacement,
       retention2030: projectRetention(profile.halfLifeYears, 4, profile.tier),
       retention2050: projectRetention(profile.halfLifeYears, 24, profile.tier),
       retention5026: projectRetention(profile.halfLifeYears, 3000, profile.tier),
@@ -484,6 +527,21 @@ export function buildFutureIntelligence(params: {
   const optimalCareerPath = solveCareerPathDijkstra(foundSkills, targetRole, base5026);
   const tDagMs = Math.max(0.2, Number((performance.now() - tDag0).toFixed(2)));
 
+  // Monte Carlo Career Trajectory Projection (1,000 stochastic trials)
+  const tMc0 = performance.now();
+  const invariantRatio = skillHalfLives.length > 0 ? invariantCount / skillHalfLives.length : 0.25;
+  const architecturalRatio = skillHalfLives.length > 0 ? architecturalCount / skillHalfLives.length : 0.35;
+  const monteCarloProjection = runCareerMonteCarloSimulation({
+    baseScore: base2026,
+    invariantRatio,
+    architecturalRatio,
+    annualSkillGrowthPct: 14,
+    targetRole,
+    missingCount: missingSkills.length,
+    trialsCount: 1000,
+  });
+  const tMcMs = Math.max(0.2, Number((performance.now() - tMc0).toFixed(2)));
+
   // SHA-256 Cryptographic Attestation
   const tHash0 = performance.now();
   const normalizedResume = resumeText.trim().replace(/\s+/g, " ");
@@ -507,12 +565,12 @@ export function buildFutureIntelligence(params: {
     ...precomputedTrace,
     {
       id: "trace-halflife",
-      stage: "Skill Half-Life Decay Projection",
+      stage: "Skill Half-Life & Obsolescence Forecast",
       algorithm: "Exponential Half-Life Model C(t) = C0 * 2^(-t / t_1/2)",
       complexity: `O(S) across ${skillHalfLives.length} capabilities`,
       durationMs: tDecayMs,
       status: "passed" as const,
-      detail: `Classified ${invariantCount} Perennial Invariants, ${architecturalCount} Architectural Cores.`,
+      detail: `Classified ${invariantCount} Perennial Invariants, ${architecturalCount} Architectural Cores with future-proof upgrade paths.`,
       timestamp: issuedAt,
     },
     {
@@ -536,6 +594,16 @@ export function buildFutureIntelligence(params: {
       timestamp: issuedAt,
     },
     {
+      id: "trace-montecarlo",
+      stage: "Monte Carlo Career Trajectory Projection",
+      algorithm: "Mulberry32 + Box-Muller Stochastic Simulator",
+      complexity: `O(T * H) across ${monteCarloProjection.trialsCount} trials`,
+      durationMs: tMcMs,
+      status: "passed" as const,
+      detail: `Simulated P10/P50/P90 trajectory bands (Sharpe Resilience ${monteCarloProjection.sharpeResilienceRatio}).`,
+      timestamp: issuedAt,
+    },
+    {
       id: "trace-crypto",
       stage: "Zero-Trust SHA-256 Attestation",
       algorithm: "SHA-256 Digest Chain",
@@ -548,17 +616,18 @@ export function buildFutureIntelligence(params: {
   ];
 
   return {
-    algorithmicProfile: `O(N) Token Index + Okapi BM25 (${bm25Score}%) + Dijkstra DAG + SHA-256`,
+    algorithmicProfile: `O(N) Token Index + Okapi BM25 (${bm25Score}%) + Monte Carlo + Dijkstra DAG + SHA-256`,
     skillHalfLives,
     resilienceHorizons,
     optimalCareerPath,
+    monteCarloProjection,
     attestation: {
       algorithm: "SHA-256" as const,
       attestationDigest,
       resumeFingerprint,
       linkedinStatus,
       calibrationEpoch,
-      engineVersion: "v5.0-Temporal-DAG",
+      engineVersion: "v5.1-MonteCarlo-DAG",
       issuedAt,
       checksPassed: [
         "Single-Pass O(N) Normalized Token Index",
