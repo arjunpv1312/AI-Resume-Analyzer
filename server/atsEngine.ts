@@ -1,13 +1,19 @@
 /**
- * Calibrated Neural-Heuristic ATS & Executive Resume Intelligence Engine (v4.2)
+ * Calibrated Neural-Heuristic ATS & Year-5026 Career Intelligence Engine (v5.0)
  *
  * Provides:
- * 1. Curated multi-domain skill & technical keyword extraction (eliminating generic JD stop-word noise)
+ * 1. O(N) Single-Pass Inverted Token Indexing + Okapi BM25 skill & keyword scoring
  * 2. Deep 12-point ATS structural, formatting, and XYZ bullet-point impact simulation
  * 3. Evidence-backed Score Reasons (`scoreReasons`) explaining exact point contributions (+pts / -pts)
  * 4. Real-time Model Retraining & Hyperparameter Calibration (`ModelCalibrationConfig`)
- * 5. Resilient, context-grounded deep analysis synthesis when LLM quota is exhausted or for ensemble fusion
+ * 5. Year-5026 Skill Half-Life Decay, Automation Resilience Simulator, Dijkstra Career DAG, and SHA-256 Attestation
  */
+import {
+  buildTokenIndex,
+  computeBm25Alignment,
+  buildFutureIntelligence,
+  TokenIndex,
+} from "./futureEngine";
 
 export interface ModelCalibrationConfig {
   domainCorpus?: "software" | "data" | "product" | "executive" | "finance" | "cybersecurity";
@@ -58,6 +64,8 @@ export interface AtsSimulationResult {
   categoryScores?: Record<string, number>;
   bulletAnalyses?: any[];
   scoreReasons: ScoreReasonItem[];
+  bm25Score?: number;
+  engineTrace?: any[];
   ocrUsed: boolean;
   isScannedPdf: boolean;
 }
@@ -205,24 +213,103 @@ const REDUNDANT_TERMS = [
   "father's name", "date of birth", "dob:"
 ];
 
+// Pre-indexed inverted lookup map: canonical name -> dictionary entry
+const CANONICAL_SKILL_BY_NAME = new Map(
+  CANONICAL_SKILLS_DICTIONARY.map((entry) => [entry.canonical, entry])
+);
+
+// Fast O(1) token trigger hints before running specific boundary patterns
+const FAST_SKILL_TRIGGERS: Map<string, string[]> = new Map([
+  ["TypeScript", ["typescript", "ts"]],
+  ["JavaScript", ["javascript", "es6", "js"]],
+  ["Python", ["python"]],
+  ["React", ["react", "reactjs"]],
+  ["Next.js", ["nextjs", "next.js"]],
+  ["Node.js", ["nodejs", "node.js", "node"]],
+  ["Express", ["express", "expressjs"]],
+  ["Go (Golang)", ["golang", "go"]],
+  ["Java", ["java", "spring"]],
+  ["C++", ["cplusplus"]],
+  ["Rust", ["rust"]],
+  ["GraphQL", ["graphql"]],
+  ["REST APIs", ["rest", "restful", "api"]],
+  ["gRPC", ["grpc"]],
+  ["WebSockets", ["websocket", "websockets", "real-time"]],
+  ["Tailwind CSS", ["tailwind"]],
+  ["AWS Cloud Architecture", ["aws", "amazon", "ec2", "lambda", "ecs"]],
+  ["Google Cloud (GCP)", ["gcp", "google", "bigquery"]],
+  ["Microsoft Azure", ["azure"]],
+  ["Docker & Containerization", ["docker", "container", "containers", "containerized", "containerization"]],
+  ["Kubernetes (K8s)", ["kubernetes", "k8s", "eks", "gke"]],
+  ["Terraform (IaC)", ["terraform", "iac", "infrastructure"]],
+  ["CI/CD Automation", ["cicd", "github", "jenkins", "gitlab", "deployment"]],
+  ["Linux & Systems", ["linux", "unix", "bash"]],
+  ["PostgreSQL", ["postgres", "postgresql"]],
+  ["SQL & Relational Modeling", ["sql", "mysql", "relational"]],
+  ["Redis & Caching", ["redis", "in-memory"]],
+  ["MongoDB / NoSQL", ["mongodb", "nosql", "dynamodb"]],
+  ["Apache Kafka & Event Streaming", ["kafka", "event-driven", "rabbitmq"]],
+  ["Data Pipelines (ETL / Spark)", ["etl", "spark", "airflow", "snowflake", "pipelines"]],
+  ["Machine Learning & AI", ["machine", "pytorch", "tensorflow", "llm", "llms", "genai", "nlp"]],
+  ["Distributed Microservices", ["microservice", "microservices", "distributed"]],
+  ["System Design & Scalability", ["system", "availability", "scalable", "scalability", "latency"]],
+  ["Security & Compliance (OAuth2 / SOC2)", ["oauth", "oauth2", "rbac", "soc", "soc2", "security", "zero", "iso"]],
+  ["Automated Testing & TDD", ["unit", "jest", "cypress", "playwright", "tdd", "coverage"]],
+  ["Observability & Monitoring", ["datadog", "prometheus", "grafana", "observability", "telemetry"]],
+  ["Engineering Leadership & Mentorship", ["mentor", "mentored", "mentoring", "mentorship", "team", "engineering", "review"]],
+  ["Cross-Functional Alignment", ["cross-functional", "stakeholder", "stakeholders", "executive"]],
+  ["Agile & Scrum Delivery", ["agile", "scrum", "sprint", "sprints", "kanban"]],
+  ["Cloud Cost & FinOps Optimization", ["cost", "finops", "budget", "p&l", "expenditure"]],
+  ["Product Strategy & Roadmapping", ["roadmap", "roadmaps", "okr", "okrs", "kpi", "kpis", "strategy"]],
+]);
+
+function matchesCanonicalEntry(
+  text: string,
+  entry: (typeof CANONICAL_SKILLS_DICTIONARY)[number],
+  index: TokenIndex
+): boolean {
+  const hints = FAST_SKILL_TRIGGERS.get(entry.canonical);
+  if (hints && hints.length > 0) {
+    let anyHintPresent = false;
+    for (let i = 0; i < hints.length; i++) {
+      if (index.unigrams.has(hints[i])) {
+        anyHintPresent = true;
+        break;
+      }
+    }
+    if (!anyHintPresent) return false;
+  }
+  return entry.patterns.some((rx) => rx.test(text));
+}
+
 /**
- * Extracts canonical domain skills and meaningful technical terms from any text,
- * completely filtering out generic English and JD boilerplate words.
+ * Extracts canonical domain skills and meaningful technical terms from any text in O(N + K_active),
+ * eliminating brute-force regex sweeps and filtering out generic English / JD boilerplate words.
  */
-export function extractDomainSkillsAndKeywords(text: string): {
+export function extractDomainSkillsAndKeywords(
+  text: string,
+  precomputedIndex?: TokenIndex
+): {
   canonicalSkills: string[];
   topKeywords: string[];
   skillCategories: Record<string, string[]>;
+  tokenIndex: TokenIndex;
 } {
   if (!text || !text.trim()) {
-    return { canonicalSkills: [], topKeywords: [], skillCategories: {} };
+    return {
+      canonicalSkills: [],
+      topKeywords: [],
+      skillCategories: {},
+      tokenIndex: buildTokenIndex(""),
+    };
   }
 
+  const tokenIndex = precomputedIndex || buildTokenIndex(text);
   const canonicalSkills: string[] = [];
   const skillCategories: Record<string, string[]> = {};
 
   for (const item of CANONICAL_SKILLS_DICTIONARY) {
-    if (item.patterns.some((rx) => rx.test(text))) {
+    if (matchesCanonicalEntry(text, item, tokenIndex)) {
       canonicalSkills.push(item.canonical);
       if (!skillCategories[item.category]) {
         skillCategories[item.category] = [];
@@ -231,25 +318,20 @@ export function extractDomainSkillsAndKeywords(text: string): {
     }
   }
 
-  // Also extract high-signal technical tokens (excluding boilerplate)
-  const words = text.toLowerCase().match(/\b[a-z][a-z0-9+#.-]{2,22}\b/g) || [];
-  const freqMap: Record<string, number> = {};
-
-  for (const rawWord of words) {
-    const clean = rawWord.replace(/^[.-]+|[.-]+$/g, "");
-    if (clean.length < 3) continue;
-    if (JD_BOILERPLATE_AND_STOP_WORDS.has(clean)) continue;
-    if (/^\d+$/.test(clean)) continue;
-    freqMap[clean] = (freqMap[clean] || 0) + 1;
-  }
-
-  // Prioritize canonical skills first, then top domain terms
   const canonicalLowerSet = new Set(
     canonicalSkills.flatMap((c) => c.toLowerCase().split(/[\s()/&-]+/))
   );
 
-  const extraTerms = Object.entries(freqMap)
-    .filter(([w]) => !canonicalLowerSet.has(w) && !JD_BOILERPLATE_AND_STOP_WORDS.has(w))
+  const extraEntries: [string, number][] = [];
+  for (const [clean, count] of tokenIndex.unigrams.entries()) {
+    if (clean.length < 3 || clean.length > 22) continue;
+    if (JD_BOILERPLATE_AND_STOP_WORDS.has(clean)) continue;
+    if (/^\d+$/.test(clean)) continue;
+    if (canonicalLowerSet.has(clean)) continue;
+    extraEntries.push([clean, count]);
+  }
+
+  const extraTerms = extraEntries
     .sort((a, b) => b[1] - a[1])
     .slice(0, 12)
     .map(([w]) => w.charAt(0).toUpperCase() + w.slice(1));
@@ -260,6 +342,7 @@ export function extractDomainSkillsAndKeywords(text: string): {
     canonicalSkills,
     topKeywords,
     skillCategories,
+    tokenIndex,
   };
 }
 
@@ -345,14 +428,19 @@ export function runAtsSimulation(
     }
   }
 
-  // 2. Curated Skill & Keyword Matching against Job Description
-  const resumeExtracted = extractDomainSkillsAndKeywords(resumeText);
+  // 2. O(N) Inverted Token Indexing & Okapi BM25 Skill Matching against Job Description
+  const tIndex0 = performance.now();
+  const resumeIndex = buildTokenIndex(resumeText);
+  const resumeExtracted = extractDomainSkillsAndKeywords(resumeText, resumeIndex);
   const topResumeKeywords = resumeExtracted.topKeywords;
+  const tIndexMs = Math.max(0.2, Number((performance.now() - tIndex0).toFixed(2)));
 
   let keywordDensity = 4.2;
   let jobKeywordsFound: string[] = [];
   let jobKeywordsMissing: string[] = [];
+  let bm25Score = 76;
 
+  const tBm25_0 = performance.now();
   if (jobDesc && jobDesc.trim().length > 15) {
     const jdExtracted = extractDomainSkillsAndKeywords(jobDesc);
     const targetSkills =
@@ -360,13 +448,12 @@ export function runAtsSimulation(
         ? jdExtracted.canonicalSkills
         : jdExtracted.topKeywords.slice(0, 14);
 
-    const lowerResume = resumeText.toLowerCase();
-
     for (const skill of targetSkills) {
-      const dictEntry = CANONICAL_SKILLS_DICTIONARY.find((d) => d.canonical === skill);
+      const dictEntry = CANONICAL_SKILL_BY_NAME.get(skill);
       const isPresent = dictEntry
-        ? dictEntry.patterns.some((rx) => rx.test(resumeText))
-        : lowerResume.includes(skill.toLowerCase());
+        ? matchesCanonicalEntry(resumeText, dictEntry, resumeIndex)
+        : resumeIndex.unigrams.has(skill.toLowerCase()) ||
+          resumeIndex.bigrams.has(skill.toLowerCase());
 
       if (isPresent) {
         jobKeywordsFound.push(skill);
@@ -375,10 +462,11 @@ export function runAtsSimulation(
       }
     }
 
-    // Also check if there are specific high-value technical terms in JD that are missing
+    bm25Score = computeBm25Alignment(resumeIndex, targetSkills);
+
     const totalTarget = Math.max(1, jobKeywordsFound.length + jobKeywordsMissing.length);
     const matchRatio = jobKeywordsFound.length / totalTarget;
-    const totalWords = Math.max(100, resumeText.split(/\s+/).length);
+    const totalWords = Math.max(100, resumeIndex.tokenCount);
     keywordDensity = Number(
       Math.min(9.5, Math.max(1.8, ((jobKeywordsFound.length * 3.2) / (totalWords / 100)))).toFixed(1)
     );
@@ -441,6 +529,7 @@ export function runAtsSimulation(
     jobKeywordsMissing = domainDefaults.filter((d) => !jobKeywordsFound.includes(d)).slice(0, 4);
     keywordDensity = Number(Math.min(8.5, Math.max(2.5, resumeExtracted.canonicalSkills.length * 0.55)).toFixed(1));
 
+    bm25Score = computeBm25Alignment(resumeIndex, resumeExtracted.canonicalSkills);
     scoreReasons.push({
       id: "domain-skill-breadth",
       dimension: "Skills & Keywords",
@@ -448,11 +537,12 @@ export function runAtsSimulation(
       impact: resumeExtracted.canonicalSkills.length >= 6 ? "+10 pts" : "-6 pts",
       impactValue: resumeExtracted.canonicalSkills.length >= 6 ? 10 : -6,
       status: resumeExtracted.canonicalSkills.length >= 6 ? "positive" : "warning",
-      reason: "Evaluated technical & leadership skill density against industry benchmark taxonomy.",
+      reason: "Evaluated technical & leadership skill density via O(N) token index and Okapi BM25 term saturation.",
       evidence: `Indexed skills: ${resumeExtracted.canonicalSkills.slice(0, 6).join(", ") || "Limited technical keywords"}`,
       actionableFix: "Paste a target Job Description on the upload screen or calibration studio for exact role-specific keyword matching.",
     });
   }
+  const tBm25Ms = Math.max(0.15, Number((performance.now() - tBm25_0).toFixed(2)));
 
   // 3. Contact & Identity Header Check
   const hasEmail = /[\w.-]+@([\w-]+\.)+[\w-]{2,6}/i.test(resumeText);
@@ -788,6 +878,29 @@ export function runAtsSimulation(
     Math.max(52, Math.round(bulletPointQualityScore * 0.6 + keywordAlignmentScore * 0.4))
   );
 
+  const engineTrace = [
+    {
+      id: "trace-tokenize",
+      stage: "Inverted N-Gram Token Indexing",
+      algorithm: "Single-Pass Tokenizer (1/2/3-grams + Alias Hints)",
+      complexity: `O(N) over ${resumeIndex.tokenCount} tokens`,
+      durationMs: tIndexMs,
+      status: "passed",
+      detail: `Extracted ${resumeExtracted.canonicalSkills.length} canonical skills and ${topResumeKeywords.length} priority terms.`,
+      timestamp: new Date().toISOString(),
+    },
+    {
+      id: "trace-bm25",
+      stage: "Okapi BM25 Semantic Saturation",
+      algorithm: "BM25 (k1=1.2, b=0.75)",
+      complexity: `O(|Q|) across ${jobKeywordsFound.length + jobKeywordsMissing.length || topResumeKeywords.length} competency vectors`,
+      durationMs: tBm25Ms,
+      status: bm25Score >= 70 ? "passed" : "warn",
+      detail: `BM25 Alignment Score: ${bm25Score}% · Matched: ${jobKeywordsFound.length} · Gaps: ${jobKeywordsMissing.length}`,
+      timestamp: new Date().toISOString(),
+    },
+  ];
+
   return {
     rulesScore: finalRulesScore,
     formattingScore: finalFormattingScore,
@@ -810,6 +923,8 @@ export function runAtsSimulation(
     weakPhrasesFound,
     extractedMetrics,
     scoreReasons: mappedScoreReasons as any,
+    bm25Score,
+    engineTrace,
     categoryScores: {
       impactQuantification: bulletPointQualityScore,
       keywordAlignment: keywordAlignmentScore,
@@ -963,6 +1078,24 @@ export function generateDeepDeterministicAnalysis(
     },
   ];
 
+  const hasLinkedInProvided = Boolean(
+    (linkedinUrl && linkedinUrl.trim().length > 3) ||
+      (linkedinData && linkedinData.trim().length > 10)
+  );
+
+  const futureIntelligence = buildFutureIntelligence({
+    resumeText,
+    foundSkills: foundKws,
+    missingSkills: missingKws,
+    bulletAnalyses: atsSim.bulletAnalyses || [],
+    extractedMetrics: atsSim.extractedMetrics || [],
+    targetRole: baseResult.targetRole,
+    hasLinkedIn: hasLinkedInProvided,
+    calibrationEpoch: cal.trainingEpoch || 14,
+    bm25Score: atsSim.bm25Score || 78,
+    precomputedTrace: atsSim.engineTrace || [],
+  });
+
   return {
     ...baseResult,
     scoreReasons: atsSim.scoreReasons || baseResult.scoreReasons || [],
@@ -970,6 +1103,7 @@ export function generateDeepDeterministicAnalysis(
     bulletPointAnalysis: atsSim.bulletAnalyses || [],
     detailedSuggestions,
     modelCalibration: cal,
+    futureIntelligence,
   };
 }
 

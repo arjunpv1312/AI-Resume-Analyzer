@@ -28,11 +28,24 @@ async function startServer() {
     // Custom key generator using X-Forwarded-For to fix the Forwarded header warning
     const PORT = 3000;
 
-    // Rate limiting
+    // Rate limiting across all /api compute endpoints (exempt /api/health)
     const limiter = rateLimit({
       windowMs: 15 * 60 * 1000, // 15 minutes
-      max: 120, // generous limit for shared proxy IPs during active sessions
+      max: 150, // generous limit for shared proxy IPs during active sessions
       message: { error: "Too many requests, please try again later." },
+      standardHeaders: true,
+      legacyHeaders: false,
+      validate: {
+        xForwardedForHeader: false,
+      },
+    });
+
+    const uploadLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 45,
+      message: { error: "Too many file upload requests, please try again shortly." },
+      standardHeaders: true,
+      legacyHeaders: false,
       validate: {
         xForwardedForHeader: false,
       },
@@ -51,6 +64,11 @@ async function startServer() {
     app.use(express.json({ limit: "10mb" }));
     app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
+    app.use("/api/", (req, res, next) => {
+      if (req.path === "/health") return next();
+      return limiter(req, res, next);
+    });
+
     // Anonymized API Request Logger (skip Vite dev module/asset requests)
     app.use((req, res, next) => {
       const timestamp = new Date().toISOString();
@@ -60,6 +78,95 @@ async function startServer() {
       res.set("X-Server-Timestamp", timestamp);
       next();
     });
+
+    // Strict XML/SVG entity escaper
+    function escapeXml(raw: unknown): string {
+      return String(raw ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    // Strict LinkedIn URL & handle parser (prevents arbitrary domain SSRF / open redirect inputs)
+    function parseSafeLinkedInUsername(input: string): string | null {
+      const cleaned = String(input || "")
+        .trim()
+        .replace(/^@/, "")
+        .split("?")[0]
+        .split("#")[0]
+        .replace(/\/+$/, "");
+      if (!cleaned || cleaned.length > 260) return null;
+
+      // Reject explicit URLs targeting non-LinkedIn hosts
+      if (/^https?:\/\//i.test(cleaned)) {
+        try {
+          const parsed = new URL(cleaned);
+          const host = parsed.hostname.toLowerCase();
+          if (host !== "linkedin.com" && host !== "www.linkedin.com" && !host.endsWith(".linkedin.com")) {
+            return null;
+          }
+        } catch {
+          return null;
+        }
+      }
+
+      const urlMatch = cleaned.match(/linkedin\.com\/in\/([a-zA-Z0-9\-_%]{2,80})/i);
+      if (urlMatch) return urlMatch[1];
+      if (/^in\/([a-zA-Z0-9\-_%]{2,80})$/i.test(cleaned)) {
+        return cleaned.replace(/^in\//i, "");
+      }
+      if (/^[a-zA-Z0-9\-_%]{2,80}$/.test(cleaned)) {
+        return cleaned;
+      }
+      return null;
+    }
+
+    // Magic-byte verification for uploaded files
+    function validateFileMagicBytes(buffer: Buffer, mimetype: string, originalname: string): boolean {
+      if (!buffer || buffer.length === 0) return false;
+      const ext = path.extname(originalname || "").toLowerCase();
+      const head = buffer.subarray(0, 12);
+
+      if (mimetype === "application/pdf" || ext === ".pdf") {
+        return head.subarray(0, 5).toString("ascii") === "%PDF-";
+      }
+      if (
+        mimetype === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+        ext === ".docx"
+      ) {
+        return head[0] === 0x50 && head[1] === 0x4b && (head[2] === 0x03 || head[2] === 0x05);
+      }
+      if (mimetype === "image/png" || ext === ".png") {
+        return head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+      }
+      if (mimetype === "image/jpeg" || ext === ".jpg" || ext === ".jpeg") {
+        return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+      }
+      if (mimetype === "image/webp" || ext === ".webp") {
+        return head.subarray(0, 4).toString("ascii") === "RIFF" && head.subarray(8, 12).toString("ascii") === "WEBP";
+      }
+      if (mimetype === "image/bmp" || ext === ".bmp") {
+        return head[0] === 0x42 && head[1] === 0x4d;
+      }
+      if (mimetype === "image/tiff" || ext === ".tiff" || ext === ".tif") {
+        return (
+          (head[0] === 0x49 && head[1] === 0x49 && head[2] === 0x2a && head[3] === 0x00) ||
+          (head[0] === 0x4d && head[1] === 0x4d && head[2] === 0x00 && head[3] === 0x2a)
+        );
+      }
+      if (mimetype === "text/plain" || mimetype === "text/markdown" || ext === ".txt" || ext === ".md") {
+        // Reject executable headers and null-byte binary payloads
+        const isPeOrElf =
+          (head[0] === 0x4d && head[1] === 0x5a) ||
+          (head[0] === 0x7f && head[1] === 0x45 && head[2] === 0x4c && head[3] === 0x46);
+        if (isPeOrElf) return false;
+        const sample = buffer.subarray(0, Math.min(buffer.length, 4096));
+        return !sample.includes(0x00);
+      }
+      return false;
+    }
 
     // Balanced JSON extractor for LLM responses (strips markdown fences and surrounding prose)
     function extractSafeJson<T = any>(rawText: string): T {
@@ -145,10 +252,44 @@ async function startServer() {
       next();
     });
 
-    // Multer setup for file uploads
+    const ALLOWED_UPLOAD_MIMES = new Set([
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "text/plain",
+      "text/markdown",
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/bmp",
+      "image/tiff",
+    ]);
+
+    const ALLOWED_UPLOAD_EXTS = new Set([
+      ".pdf",
+      ".docx",
+      ".txt",
+      ".md",
+      ".png",
+      ".jpg",
+      ".jpeg",
+      ".webp",
+      ".bmp",
+      ".tiff",
+      ".tif",
+    ]);
+
+    // Multer setup with strict allowlist and size caps
     const upload = multer({
       storage: multer.memoryStorage(),
-      limits: { fileSize: 20 * 1024 * 1024 }, // 20MB limit
+      limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 12 },
+      fileFilter: (_req, file, cb) => {
+        const ext = path.extname(file.originalname || "").toLowerCase();
+        if (ALLOWED_UPLOAD_MIMES.has(file.mimetype) || ALLOWED_UPLOAD_EXTS.has(ext)) {
+          cb(null, true);
+        } else {
+          cb(new Error("Unsupported file format. Please upload PDF, DOCX, TXT, MD, or standard image formats."));
+        }
+      },
     });
 
     // Helper: Safely resolve all valid Gemini API keys from environment
@@ -379,21 +520,19 @@ async function startServer() {
       throw finalError;
     }
 
-    // API Routes
+    // API Routes (health returns non-sensitive availability status only)
     app.get("/api/health", (req, res) => {
       const keys = getAvailableGeminiApiKeys();
       res.json({
         status: "ok",
         geminiConfigured: keys.length > 0,
-        keysCount: keys.length,
-        sources: keys.map((k) => k.source),
         timestamp: new Date().toISOString(),
       });
     });
 
     app.post(
       "/api/analyze",
-      limiter,
+      uploadLimiter,
       (req, res, next) => {
         upload.single("resume")(req, res, (err) => {
           if (err instanceof multer.MulterError) {
@@ -402,10 +541,10 @@ async function startServer() {
               .status(400)
               .json({ error: `File upload error: ${err.message}` });
           } else if (err) {
-            console.error(`[UploadError]`, err);
+            console.warn(`[UploadValidation]`, err?.message || err);
             return res
-              .status(500)
-              .json({ error: `Unexpected upload error occurred.` });
+              .status(400)
+              .json({ error: err?.message || "Invalid file upload." });
           }
           next();
         });
@@ -421,6 +560,13 @@ async function startServer() {
           if (!file) {
             console.warn(`[${requestId}] No file uploaded`);
             return res.status(400).json({ error: "No file uploaded" });
+          }
+
+          if (!validateFileMagicBytes(file.buffer, file.mimetype, file.originalname)) {
+            console.warn(`[${requestId}] Magic-byte signature mismatch for ${file.originalname} (${file.mimetype})`);
+            return res.status(400).json({
+              error: "Uploaded file signature does not match an accepted PDF, DOCX, TXT, MD, or image document.",
+            });
           }
 
           console.log(
@@ -511,8 +657,7 @@ async function startServer() {
           } catch (err) {
             console.error(`[${requestId}] Text extraction error:`, err);
             return res.status(500).json({
-              error: "Failed to extract text from file",
-              details: err instanceof Error ? err.message : String(err),
+              error: "Failed to extract text from file. Please verify the file is not corrupted or password-protected.",
             });
           }
 
@@ -561,6 +706,8 @@ async function startServer() {
               extractedMetrics: atsRulesResults.extractedMetrics,
               foundVerbs: atsRulesResults.foundVerbs,
               weakPhrasesFound: atsRulesResults.weakPhrasesFound,
+              bm25Score: atsRulesResults.bm25Score,
+              engineTrace: atsRulesResults.engineTrace,
               modelCalibration: getModelCalibration(),
             },
           });
@@ -575,25 +722,12 @@ async function startServer() {
 
     // LinkedIn Profile Verification & Normalization Endpoint
     app.post("/api/linkedin/validate", (req, res) => {
-      const { url } = req.body;
+      const { url } = req.body || {};
       if (!url || typeof url !== "string") {
         return res.status(400).json({ error: "LinkedIn URL or handle is required" });
       }
 
-      let trimmed = url.trim();
-      // Remove trailing slashes
-      trimmed = trimmed.replace(/\/+$/, "");
-
-      let username = "";
-      const urlMatch = trimmed.match(/linkedin\.com\/in\/([a-zA-Z0-9\-_%]+)/i);
-      if (urlMatch) {
-        username = urlMatch[1];
-      } else if (/^in\/([a-zA-Z0-9\-_%]+)$/i.test(trimmed)) {
-        username = trimmed.replace(/^in\//i, "");
-      } else if (/^[a-zA-Z0-9\-_%]+$/.test(trimmed)) {
-        username = trimmed;
-      }
-
+      const username = parseSafeLinkedInUsername(url);
       if (!username) {
         return res.status(400).json({
           valid: false,
@@ -614,17 +748,21 @@ async function startServer() {
     // Handles LinkedIn authentication (OAuth Bearer tokens) and anti-scraping 999 mitigation
     app.post("/api/linkedin/retrieve", async (req, res) => {
       try {
-        const { url, accessToken, resumeContext } = req.body;
+        const { url, accessToken, resumeContext } = req.body || {};
         const authHeader = req.headers.authorization;
-        const token =
+        const rawToken =
           accessToken ||
           (authHeader?.startsWith("Bearer ") ? authHeader.substring(7).trim() : null);
+        const token =
+          typeof rawToken === "string" && rawToken.length > 0 && !/[\r\n]/.test(rawToken)
+            ? rawToken
+            : null;
 
         if (!url || typeof url !== "string") {
           return res.status(400).json({ error: "LinkedIn URL or handle is required." });
         }
 
-        let cleanInput = url.trim().replace(/^@/, "");
+        const cleanInput = url.trim().replace(/^@/, "");
         // Check for company/school pages to give friendly advice
         if (/linkedin\.com\/(company|school|groups)\//i.test(cleanInput)) {
           return res.status(400).json({
@@ -633,18 +771,7 @@ async function startServer() {
           });
         }
 
-        // Strip query params and hash for username extraction
-        const cleanNoQuery = cleanInput.split("?")[0].split("#")[0].replace(/\/+$/, "");
-        let username = "";
-        const urlMatch = cleanNoQuery.match(/linkedin\.com\/in\/([a-zA-Z0-9\-_%]+)/i);
-        if (urlMatch) {
-          username = urlMatch[1];
-        } else if (/^in\/([a-zA-Z0-9\-_%]+)$/i.test(cleanNoQuery)) {
-          username = cleanNoQuery.replace(/^in\//i, "");
-        } else if (/^[a-zA-Z0-9\-_%]+$/.test(cleanNoQuery)) {
-          username = cleanNoQuery;
-        }
-
+        const username = parseSafeLinkedInUsername(cleanInput);
         if (!username) {
           return res.status(400).json({
             error:
@@ -663,6 +790,7 @@ async function startServer() {
                 Authorization: `Bearer ${token}`,
                 Accept: "application/json",
               },
+              signal: AbortSignal.timeout(6000),
             });
 
             if (liResponse.ok) {
@@ -815,20 +943,21 @@ async function startServer() {
         }
 
         let username = "";
-        const cleanNoQuery = rawUrl.split("?")[0].split("#")[0].replace(/\/+$/, "");
-        const urlMatch = cleanNoQuery.match(/linkedin\.com\/in\/([a-zA-Z0-9\-_%]+)/i);
-        if (urlMatch) {
-          username = urlMatch[1];
-        } else if (/^in\/([a-zA-Z0-9\-_%]+)$/i.test(cleanNoQuery)) {
-          username = cleanNoQuery.replace(/^in\//i, "");
-        } else if (/^[a-zA-Z0-9\-_%]+$/.test(cleanNoQuery)) {
-          username = cleanNoQuery;
+        if (rawUrl) {
+          const parsedHandle = parseSafeLinkedInUsername(rawUrl);
+          if (!parsedHandle) {
+            return res.status(400).json({
+              error:
+                "Invalid LinkedIn URL. Please provide a valid linkedin.com/in/ profile URL or handle.",
+            });
+          }
+          username = parsedHandle;
         }
 
         const normalizedUrl = username
           ? `https://www.linkedin.com/in/${username}`
-          : rawUrl;
-        const hasValidUrl = Boolean(username && normalizedUrl.includes("linkedin.com/in/"));
+          : "";
+        const hasValidUrl = Boolean(username);
 
         // 2. Extract Resume Baseline Data (from structured resumeData or raw resumeText)
         const rawResumeStr = String(resumeText || resumeData?.summary || "").trim();
@@ -1116,27 +1245,27 @@ async function startServer() {
           verifiedAt: new Date().toISOString(),
         });
       } catch (err: any) {
-        console.error("LinkedIn Trust Verification error:", err);
+        console.error("LinkedIn Trust Verification error:", redactSecrets(err?.message || err));
         return res.status(500).json({
           error: "Failed to verify LinkedIn Trust Score.",
-          details: err?.message,
         });
       }
     });
 
-    // Dynamic Embeddable 'Verified Trust' SVG Badge Endpoint for Professional Profiles & Portfolios
+    // Dynamic Embeddable 'Verified Trust' SVG Badge Endpoint (XML-escaped + Obsidian Violet palette)
     app.get("/api/linkedin/trust-badge.svg", (req, res) => {
       const rawScore = Number(req.query.score ?? 88);
       const score = Number.isNaN(rawScore)
         ? 88
         : Math.min(100, Math.max(0, Math.round(rawScore)));
-      const style = String(req.query.style || "executive").toLowerCase();
-      const rawHandle = String(req.query.handle || "Verified LinkedIn Profile")
-        .replace(/[<>&"']/g, "")
-        .slice(0, 42);
-      const rawRole = String(req.query.role || "Executive Credibility Audit")
-        .replace(/[<>&"']/g, "")
-        .slice(0, 48);
+      const rawStyle = String(req.query.style || "executive").toLowerCase();
+      const style = rawStyle === "compact" || rawStyle === "light" ? rawStyle : "executive";
+      const safeHandle = escapeXml(
+        String(req.query.handle || "Verified LinkedIn Profile").trim().slice(0, 42)
+      );
+      const safeRole = escapeXml(
+        String(req.query.role || "Executive Credibility Audit").trim().slice(0, 48)
+      );
       const tier =
         score >= 88
           ? "VERIFIED HIGH CREDIBILITY"
@@ -1144,41 +1273,43 @@ async function startServer() {
           ? "STRONG CREDIBILITY"
           : "MODERATE CREDIBILITY";
       const accentColor =
-        score >= 85 ? "#14b8a6" : score >= 70 ? "#38bdf8" : "#f59e0b";
+        score >= 85 ? "#a855f7" : score >= 70 ? "#7e22ce" : "#e11d48";
 
       res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
       res.setHeader("Cache-Control", "no-cache, max-age=0");
 
       if (style === "compact") {
         const svgCompact = `<svg xmlns="http://www.w3.org/2000/svg" width="310" height="36" viewBox="0 0 310 36" fill="none">
-  <rect width="310" height="36" rx="8" fill="#0f172a" stroke="${accentColor}" stroke-opacity="0.45" stroke-width="1.5"/>
-  <rect x="1" y="1" width="142" height="34" rx="7" fill="#1e293b"/>
+  <rect width="310" height="36" rx="8" fill="#09090b" stroke="${accentColor}" stroke-opacity="0.5" stroke-width="1.5"/>
+  <rect x="1" y="1" width="142" height="34" rx="7" fill="#18181b"/>
   <path d="M18 11L24 13.5V18.5C24 22.1 21.4 25.4 18 26.5C14.6 25.4 12 22.1 12 18.5V13.5L18 11Z" stroke="${accentColor}" stroke-width="1.75" fill="${accentColor}" fill-opacity="0.15"/>
   <path d="M15.5 18.5L17.2 20.2L20.8 16.6" stroke="${accentColor}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="31" y="22" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" font-weight="800" letter-spacing="0.06em">VERIFIED TRUST</text>
+  <text x="31" y="22" fill="#f4f4f5" font-family="Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" font-weight="800" letter-spacing="0.06em">VERIFIED TRUST</text>
   <text x="155" y="22" fill="${accentColor}" font-family="JetBrains Mono, monospace" font-size="12" font-weight="800">${score}% CREDIBILITY</text>
 </svg>`;
         return res.send(svgCompact);
       }
 
-      const bgFill = style === "light" ? "#ffffff" : "#0b1120";
-      const cardStroke = style === "light" ? "#cbd5e1" : "#1e293b";
-      const titleColor = style === "light" ? "#0f172a" : "#f8fafc";
-      const subColor = style === "light" ? "#475569" : "#94a3b8";
+      const bgFill = style === "light" ? "#ffffff" : "#09090b";
+      const cardStroke = style === "light" ? "#e4e4e7" : "#27272a";
+      const titleColor = style === "light" ? "#09090b" : "#f4f4f5";
+      const subColor = style === "light" ? "#52525b" : "#a1a1aa";
 
       const svgExecutive = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="116" viewBox="0 0 420 116" fill="none">
   <rect width="420" height="116" rx="16" fill="${bgFill}" stroke="${accentColor}" stroke-opacity="0.5" stroke-width="1.5"/>
-  <rect x="14" y="14" width="88" height="88" rx="12" fill="${accentColor}" fill-opacity="0.1" stroke="${accentColor}" stroke-opacity="0.3"/>
+  <rect x="14" y="14" width="88" height="88" rx="12" fill="${accentColor}" fill-opacity="0.12" stroke="${accentColor}" stroke-opacity="0.35"/>
   <text x="58" y="58" text-anchor="middle" fill="${accentColor}" font-family="JetBrains Mono, monospace" font-size="26" font-weight="800">${score}%</text>
-  <text x="58" y="76" text-anchor="middle" fill="${titleColor}" font-family="Inter, sans-serif" font-size="8.5" font-weight="800" letter-spacing="0.1em">CREDIBILITY</text>
-  <text x="58" y="90" text-anchor="middle" fill="${subColor}" font-family="Inter, sans-serif" font-size="7.5" font-weight="600">LINKEDIN AUDIT</text>
+  <text x="58" y="76" text-anchor="middle" fill="${titleColor}" font-family="Plus Jakarta Sans, sans-serif" font-size="8.5" font-weight="800" letter-spacing="0.1em">CREDIBILITY</text>
+  <text x="58" y="90" text-anchor="middle" fill="${subColor}" font-family="Plus Jakarta Sans, sans-serif" font-size="7.5" font-weight="600">LINKEDIN AUDIT</text>
   <rect x="118" y="18" width="116" height="20" rx="5" fill="${accentColor}" fill-opacity="0.15"/>
-  <text x="128" y="31.5" fill="${accentColor}" font-family="Inter, sans-serif" font-size="9" font-weight="800" letter-spacing="0.08em">✓ VERIFIED TRUST</text>
-  <text x="242" y="31.5" fill="${subColor}" font-family="Inter, sans-serif" font-size="8.5" font-weight="700" letter-spacing="0.05em">${tier}</text>
-  <text x="118" y="58" fill="${titleColor}" font-family="Inter, sans-serif" font-size="14" font-weight="800">${rawRole}</text>
-  <text x="118" y="77" fill="${subColor}" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600">${rawHandle}</text>
+  <text x="128" y="31.5" fill="${accentColor}" font-family="Plus Jakarta Sans, sans-serif" font-size="9" font-weight="800" letter-spacing="0.08em">VERIFIED TRUST</text>
+  <text x="242" y="31.5" fill="${subColor}" font-family="Plus Jakarta Sans, sans-serif" font-size="8.5" font-weight="700" letter-spacing="0.05em">${tier}</text>
+  <text x="118" y="58" fill="${titleColor}" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="800">${safeRole}</text>
+  <text x="118" y="77" fill="${subColor}" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600">${safeHandle}</text>
   <line x1="118" y1="88" x2="402" y2="88" stroke="${cardStroke}" stroke-width="1"/>
-  <text x="118" y="102" fill="${subColor}" font-family="Inter, sans-serif" font-size="8.5" font-weight="600">Endorsements · Work History · Education · Identity Verified</text>
+  <text x="118" y="102" fill="${subColor}" font-family="Plus Jakarta Sans, sans-serif" font-size="8.5" font-weight="600">Endorsements · Work History · Education · Identity Verified</text>
 </svg>`;
       return res.send(svgExecutive);
     });
@@ -1245,10 +1376,9 @@ async function startServer() {
           updatedAnalysis,
         });
       } catch (err: any) {
-        console.error("Error retraining model:", err);
+        console.error("Error retraining model:", redactSecrets(err?.message || err));
         return res.status(500).json({
           error: "Failed to retrain model parameters.",
-          details: err?.message,
         });
       }
     });
@@ -1439,10 +1569,9 @@ async function startServer() {
 
         return res.json(finalAnalysis);
       } catch (error: any) {
-        console.error("Analysis generation error:", error);
+        console.error("Analysis generation error:", redactSecrets(error?.message || error));
         return res.status(500).json({
           error: "Internal server error during resume intelligence synthesis",
-          details: error.message,
         });
       }
     });
@@ -1667,8 +1796,8 @@ Return strictly a valid JSON object matching this schema:
           });
         }
       } catch (err: any) {
-        console.error("Error generating ATS resume JSON:", err);
-        res.status(500).json({ error: err.message || "Failed to generate ATS resume format" });
+        console.error("Error generating ATS resume JSON:", redactSecrets(err?.message || err));
+        res.status(500).json({ error: "Failed to generate ATS resume format" });
       }
     });
 
@@ -1772,8 +1901,8 @@ Return strictly a valid JSON object matching this schema:
           });
         }
       } catch (err: any) {
-        console.error("Error in AI Resume Coach chat:", err);
-        res.status(500).json({ error: err.message || "Failed to process coach message" });
+        console.error("Error in AI Resume Coach chat:", redactSecrets(err?.message || err));
+        res.status(500).json({ error: "Failed to process coach message" });
       }
     });
 
@@ -1820,8 +1949,8 @@ Return strictly a valid JSON object matching this schema:
           keywordDensity: results.keywordDensity,
         });
       } catch (err: any) {
-        console.error("Error in ATS text analysis:", err);
-        res.status(500).json({ error: err.message || "Failed to analyze text" });
+        console.error("Error in ATS text analysis:", redactSecrets(err?.message || err));
+        res.status(500).json({ error: "Failed to analyze text" });
       }
     });
 
@@ -1898,8 +2027,8 @@ Return strictly a valid JSON object matching this schema:
           });
         }
       } catch (err: any) {
-        console.error("Error improving bullet point:", err);
-        res.status(500).json({ error: err.message || "Failed to improve bullet point" });
+        console.error("Error improving bullet point:", redactSecrets(err?.message || err));
+        res.status(500).json({ error: "Failed to improve bullet point" });
       }
     });
 
@@ -2252,8 +2381,8 @@ ${currentResumeData ? JSON.stringify(currentResumeData, null, 2).slice(0, 5000) 
           personaUsed: persona,
         });
       } catch (err: any) {
-        console.error("Error in /api/ats-chat:", err);
-        return res.status(500).json({ error: err.message || "Failed to process ATS chat turn" });
+        console.error("Error in /api/ats-chat:", redactSecrets(err?.message || err));
+        return res.status(500).json({ error: "Failed to process ATS chat turn" });
       }
     });
 
@@ -2301,13 +2430,11 @@ ${currentResumeData ? JSON.stringify(currentResumeData, null, 2).slice(0, 5000) 
       res.json(data);
     });
 
-    // Global Error Handler for better debugging
+    // Global Error Handler (never expose raw error messages/stacks to client)
     app.use((err: any, req: any, res: any, next: any) => {
-      console.error("Unhandled internal error:", err);
+      console.error("Unhandled internal error:", redactSecrets(err?.message || err));
       res.status(500).json({
         error: "An unexpected internal error occurred.",
-        details:
-          process.env.NODE_ENV !== "production" ? err.message : undefined,
       });
     });
 

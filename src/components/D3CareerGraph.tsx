@@ -60,18 +60,16 @@ export const D3CareerGraph: React.FC<D3CareerGraphProps> = ({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
-  const [isDark, setIsDark] = useState(() =>
-    typeof document !== "undefined" &&
-    (document.documentElement.getAttribute("data-theme") === "figma-dark" ||
-      document.documentElement.classList.contains("dark"))
-  );
+  const [isDark, setIsDark] = useState(() => {
+    if (typeof document === "undefined") return false;
+    const t = document.documentElement.getAttribute("data-theme");
+    return t === "figma-dark" || t === "quantum-5026" || document.documentElement.classList.contains("dark");
+  });
 
   useEffect(() => {
     const syncTheme = () => {
-      setIsDark(
-        document.documentElement.getAttribute("data-theme") === "figma-dark" ||
-          document.documentElement.classList.contains("dark")
-      );
+      const t = document.documentElement.getAttribute("data-theme");
+      setIsDark(t === "figma-dark" || t === "quantum-5026" || document.documentElement.classList.contains("dark"));
     };
     syncTheme();
     const observer = new MutationObserver(syncTheme);

@@ -35,6 +35,60 @@ const WEAK_ACTION_PATTERNS = [
   "involved in",
 ];
 
+// Single-pass precompiled global weak-phrase detector + impact metric matcher
+const WEAK_PHRASE_RX = new RegExp(
+  `\\b(${WEAK_ACTION_PATTERNS.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`,
+  "gi"
+);
+
+const METRIC_IMPACT_RX =
+  /\d+%|\$\d+|\d+\s*(k|m|million|billion|users|clients|team|x|hrs|%)|\b(increased|reduced|grew|saved|generated|accelerated|slashed|improved)\b/i;
+
+/**
+ * Builds O(N) unigram + bigram + trigram Set from serialized resume text for O(1) keyword lookup.
+ */
+function buildClientTokenSet(text: string): { words: Set<string>; phrases: Set<string> } {
+  const tokens = (
+    text
+      .toLowerCase()
+      .replace(/c\+\+/g, "cplusplus")
+      .replace(/c#/g, "csharp")
+      .replace(/ci\/cd/g, "cicd")
+      .match(/[a-z0-9][a-z0-9._-]{0,32}/g) || []
+  ).map((t) => t.replace(/^[._-]+|[._-]+$/g, "")).filter(Boolean);
+
+  const words = new Set<string>();
+  const phrases = new Set<string>();
+  for (let i = 0; i < tokens.length; i++) {
+    words.add(tokens[i]);
+    if (i >= 1) phrases.add(`${tokens[i - 1]} ${tokens[i]}`);
+    if (i >= 2) phrases.add(`${tokens[i - 2]} ${tokens[i - 1]} ${tokens[i]}`);
+  }
+  return { words, phrases };
+}
+
+function hasKeywordIndexed(
+  kw: string,
+  index: { words: Set<string>; phrases: Set<string> },
+  lowerText: string
+): boolean {
+  const norm = kw
+    .toLowerCase()
+    .replace(/c\+\+/g, "cplusplus")
+    .replace(/c#/g, "csharp")
+    .replace(/ci\/cd/g, "cicd")
+    .trim();
+  if (!norm) return false;
+  const parts = norm.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) {
+    return index.words.has(parts[0]) || lowerText.includes(norm);
+  }
+  if (parts.length <= 3) {
+    return index.phrases.has(parts.join(" ")) || lowerText.includes(norm);
+  }
+  return lowerText.includes(norm);
+}
+
 /**
  * Converts structured AtsResumeData into formatted plain text
  * suitable for ATS parser simulation engines.
@@ -44,7 +98,6 @@ export function serializeResumeDataToText(data: AtsResumeData | null): string {
 
   const lines: string[] = [];
 
-  // Header
   if (data.name) lines.push(data.name.toUpperCase());
   if (data.title) lines.push(data.title);
 
@@ -59,14 +112,12 @@ export function serializeResumeDataToText(data: AtsResumeData | null): string {
 
   lines.push("\n");
 
-  // Professional Summary
   if (data.summary) {
     lines.push("PROFESSIONAL SUMMARY");
     lines.push(data.summary);
     lines.push("\n");
   }
 
-  // Work Experience
   if (data.experience && data.experience.length > 0) {
     lines.push("WORK EXPERIENCE");
     data.experience.forEach((exp) => {
@@ -79,7 +130,6 @@ export function serializeResumeDataToText(data: AtsResumeData | null): string {
     lines.push("\n");
   }
 
-  // Skills
   if (data.skills) {
     lines.push("TECHNICAL SKILLS");
     Object.entries(data.skills).forEach(([cat, list]) => {
@@ -90,7 +140,6 @@ export function serializeResumeDataToText(data: AtsResumeData | null): string {
     lines.push("\n");
   }
 
-  // Education
   if (data.education && data.education.length > 0) {
     lines.push("EDUCATION");
     data.education.forEach((edu) => {
@@ -194,7 +243,7 @@ function computeSectionStrengths(
 
 /**
  * Hook calling the ATS analyzer engine whenever the resume text content is modified,
- * ensuring the live ATS score updates seamlessly without refreshing the entire analysis results.
+ * using O(N) inverted indexing for instant client scoring before async server sync.
  */
 export function useAtsScoreEngine({
   resumeData,
@@ -230,6 +279,8 @@ export function useAtsScoreEngine({
     if (!currentText.trim()) return;
 
     const lowerText = currentText.toLowerCase();
+    const tokenIndex = buildClientTokenSet(lowerText);
+    const missingSet = new Set((initialKeywordsMissing || []).map((m) => m.toLowerCase()));
     const allTrackedKeywords = Array.from(
       new Set([...(initialKeywordsFound || []), ...(initialKeywordsMissing || [])])
     ).filter(Boolean);
@@ -238,33 +289,33 @@ export function useAtsScoreEngine({
     const localMissing: string[] = [];
     let newlyMatchedCount = 0;
 
-    allTrackedKeywords.forEach((kw) => {
-      if (lowerText.includes(kw.toLowerCase())) {
+    for (const kw of allTrackedKeywords) {
+      if (hasKeywordIndexed(kw, tokenIndex, lowerText)) {
         localFound.push(kw);
-        if ((initialKeywordsMissing || []).some((m) => m.toLowerCase() === kw.toLowerCase())) {
+        if (missingSet.has(kw.toLowerCase())) {
           newlyMatchedCount++;
         }
       } else {
         localMissing.push(kw);
       }
-    });
+    }
 
-    // Quantified bullets & weak verb detection
+    // Single-pass quantified bullets & weak-phrase detection
     const bullets = resumeData.experience?.flatMap((e) => e.bulletPoints || []) || [];
     let quantifiedCount = 0;
-    const foundWeak: string[] = [];
+    const foundWeakSet = new Set<string>();
 
-    bullets.forEach((b) => {
-      if (/\d+%|\$\d+|\d+\s*(k|m|million|billion|users|clients|team|x|hrs|%)|\b(increased|reduced|grew|saved|generated|accelerated|slashed|improved)\b/i.test(b)) {
+    for (const b of bullets) {
+      if (METRIC_IMPACT_RX.test(b)) {
         quantifiedCount++;
       }
-      const lowerB = b.toLowerCase();
-      WEAK_ACTION_PATTERNS.forEach((pat) => {
-        if (lowerB.includes(pat) && !foundWeak.includes(pat)) {
-          foundWeak.push(pat);
-        }
-      });
-    });
+      WEAK_PHRASE_RX.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = WEAK_PHRASE_RX.exec(b)) !== null) {
+        foundWeakSet.add(match[1].toLowerCase());
+      }
+    }
+    const foundWeak = Array.from(foundWeakSet);
 
     const metricRatio = bullets.length > 0 ? quantifiedCount / bullets.length : 0;
     const instantBulletScore = Math.round(metricRatio * 100);
@@ -291,7 +342,6 @@ export function useAtsScoreEngine({
       return;
     }
 
-    // 2. Debounced asynchronous ATS simulation engine query
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
@@ -326,9 +376,8 @@ export function useAtsScoreEngine({
             setJobKeywordsFound(Array.from(new Set([...localFound, ...data.jobKeywordsFound])));
           }
           if (Array.isArray(data.jobKeywordsMissing) && data.jobKeywordsMissing.length > 0) {
-            // Filter out terms that are visibly present in currentText
             const trulyMissing = data.jobKeywordsMissing.filter(
-              (k: string) => !lowerText.includes(k.toLowerCase())
+              (k: string) => !hasKeywordIndexed(k, tokenIndex, lowerText)
             );
             setJobKeywordsMissing(trulyMissing);
           }

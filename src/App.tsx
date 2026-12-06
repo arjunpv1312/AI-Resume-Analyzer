@@ -54,7 +54,9 @@ import {
   Users,
   Sliders,
   Bot,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Sparkles,
+  Terminal
 } from "lucide-react";
 import { ResumeBuilderModal } from "./components/ResumeBuilderModal";
 import { AtsCopilotChat } from "./components/AtsCopilotChat";
@@ -76,12 +78,17 @@ import { LinkedInConnectionNetwork } from "./components/LinkedInConnectionNetwor
 import { downloadNetworkDossierPdf } from "./utils/networkDossierPdf";
 import { PanelErrorBoundary } from "./components/AppErrorBoundary";
 import { normalizeAnalysisResult } from "./utils/normalizeAnalysisResult";
+import { GlassCard, ScoringCircle } from "./components/ScorecardPrimitives";
+import { FutureIntelligenceTab } from "./components/FutureIntelligenceTab";
+import { EngineTraceDrawer } from "./components/EngineTraceDrawer";
+import { exportAnalysisToExcel } from "./utils/excelExport";
 import {
   AnalysisResult,
   AtsChatMessage,
   AtsChatModelMode,
   AtsChatPersona,
   AtsResumePatch,
+  EngineTraceEntry,
 } from "./types";
 import { exportFullReportToDocx } from "./utils/fullReportExport";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
@@ -235,159 +242,7 @@ const INDUSTRY_SKILL_DATABASE: Record<string, { category: string; skills: string
   ]
 };
 
-const GlassCard = ({
-  children,
-  className = "",
-  id,
-  style,
-}: {
-  children: React.ReactNode;
-  className?: string;
-  delay?: number;
-  id?: string;
-  style?: React.CSSProperties;
-}) => (
-  <div
-    id={id}
-    style={style}
-    className={`glass-card p-6 sm:p-8 relative overflow-hidden ${className}`}
-  >
-    {children}
-  </div>
-);
-
-const getScoreLevel = (score: number) => {
-  if (score >= 90)
-    return {
-      label: "Exceptional (Top 5%)",
-      color: "text-violet-700 dark:text-violet-300",
-      bg: "bg-violet-500/10",
-      border: "border-violet-500/30",
-    };
-  if (score >= 80)
-    return {
-      label: "Strong Match",
-      color: "text-purple-700 dark:text-purple-300",
-      bg: "bg-purple-500/10",
-      border: "border-purple-500/30",
-    };
-  if (score >= 60)
-    return {
-      label: "Moderate Fit",
-      color: "text-zinc-700 dark:text-zinc-300",
-      bg: "bg-zinc-500/10",
-      border: "border-zinc-400/30 dark:border-zinc-700",
-    };
-  return {
-    label: "Needs Opt",
-    color: "text-rose-700 dark:text-rose-400",
-    bg: "bg-rose-500/10",
-    border: "border-rose-500/30",
-  };
-};
-
-const ScoringCircle = ({
-  score,
-  label,
-  color,
-  subtitle,
-  tooltip,
-}: {
-  score: number;
-  label: string;
-  color: string;
-  delay?: number;
-  subtitle?: string;
-  tooltip?: React.ReactNode;
-}) => {
-  const clampedScore = Math.max(0, Math.min(100, Math.round(score)));
-  const arcLength = Math.PI * 54; // ~169.65 for radius 54 semicircle
-  const dashOffset = arcLength * (1 - clampedScore / 100);
-  const level = getScoreLevel(clampedScore);
-  const isNeedsOptimization = clampedScore < 70;
-  const strokeColor = isNeedsOptimization ? "#e11d48" : color;
-
-  return (
-    <div className="flex flex-col items-center justify-center relative w-full pt-2 pb-1">
-      <div className="w-full max-w-[210px] relative flex flex-col items-center">
-        <svg
-          viewBox="0 0 140 82"
-          className="w-full h-auto overflow-visible"
-          role="img"
-          aria-label={`${label || "Score"}: ${clampedScore} out of 100`}
-        >
-          <path
-            d="M 16 72 A 54 54 0 0 1 124 72"
-            fill="none"
-            stroke="rgba(113,113,122,0.18)"
-            strokeWidth="11"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 16 72 A 54 54 0 0 1 124 72"
-            fill="none"
-            stroke={strokeColor}
-            strokeWidth="11"
-            strokeLinecap="round"
-            strokeDasharray={arcLength}
-            strokeDashoffset={dashOffset}
-          />
-        </svg>
-
-        <div className="absolute inset-x-0 bottom-2 flex flex-col items-center justify-center">
-          <span className="text-4xl font-black font-display leading-none text-zinc-950 dark:text-white tracking-tight tabular-nums font-mono">
-            {clampedScore}
-          </span>
-          <span className="text-[10px] text-zinc-500 dark:text-zinc-400 font-semibold tracking-wider uppercase mt-1">
-            out of 100
-          </span>
-        </div>
-      </div>
-
-      <div className="mt-3 flex flex-col items-center justify-center gap-1.5 text-center">
-        <div
-          className={`px-3.5 py-1 rounded-lg border ${level.bg} ${level.border}`}
-        >
-          <span
-            className={`text-[11px] font-bold uppercase tracking-wider ${level.color}`}
-          >
-            {level.label}
-          </span>
-        </div>
-
-        {isNeedsOptimization && (
-          <div className="text-[11px] font-semibold text-rose-700 dark:text-rose-400">
-            Below 70% threshold · Needs improvement
-          </div>
-        )}
-
-        {subtitle && (
-          <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-snug max-w-[230px] mt-1">
-            {subtitle}
-          </p>
-        )}
-
-        {label && (
-          <div className="flex items-center gap-1.5 mt-1">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
-              {label}
-            </p>
-            {tooltip && (
-              <div className="group/tooltip relative cursor-help">
-                <Info className="h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500 hover:text-violet-700 dark:hover:text-violet-400 transition-colors duration-150" />
-                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 w-64 bg-zinc-950 text-zinc-100 text-[11px] font-medium p-3.5 rounded-xl opacity-0 group-hover/tooltip:opacity-100 transition-opacity duration-150 pointer-events-none z-50 border border-zinc-800 shadow-2xl leading-relaxed text-center">
-                  <strong className="text-violet-400 block mb-1 uppercase tracking-widest text-[9px] font-black">What this means</strong>
-                  {tooltip}
-                  <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-zinc-950 rotate-45 border-r border-b border-zinc-800"></div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-};
+// Scorecard primitives imported from ./components/ScorecardPrimitives
 
 const ACTION_VERBS_LIST = [
   "SPEARHEADED", "ARCHITECTED", "ENGINEERED", "ORCHESTRATED", "OPTIMIZED",
@@ -742,7 +597,9 @@ export default function App() {
       return "canva-light";
     }
   });
-  const [activeStudioTab, setActiveStudioTab] = useState<"scorecard" | "skills" | "career" | "canvas">("scorecard");
+  const [activeStudioTab, setActiveStudioTab] = useState<"scorecard" | "skills" | "career" | "canvas" | "future">("scorecard");
+  const [isTraceDrawerOpen, setIsTraceDrawerOpen] = useState(false);
+  const [clientTraces, setClientTraces] = useState<EngineTraceEntry[]>([]);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -1615,7 +1472,10 @@ export default function App() {
 
   React.useEffect(() => {
     document.documentElement.setAttribute("data-theme", currentTheme);
-    document.documentElement.classList.toggle("dark", currentTheme === "figma-dark");
+    document.documentElement.classList.toggle(
+      "dark",
+      currentTheme === "figma-dark" || currentTheme === "quantum-5026"
+    );
     try {
       localStorage.setItem("resume_analyzer_theme", currentTheme);
     } catch {
@@ -1861,6 +1721,7 @@ export default function App() {
 
       setAnalysisStep("Parsing resume text via server-side engine...");
 
+      const extractT0 = performance.now();
       const extractionResponse = await fetch("/api/analyze", {
         method: "POST",
         body: formData,
@@ -1906,6 +1767,7 @@ export default function App() {
         );
       }
 
+      const extractDurationMs = Math.round((performance.now() - extractT0) * 10) / 10;
       setAnalysisStep("Running deterministic ATS rule simulations...");
       const { text, pageCount, atsMetadata } = await extractionResponse.json();
 
@@ -1913,6 +1775,7 @@ export default function App() {
         "Initiating high-dimensional intelligence model generation...",
       );
 
+      const generateT0 = performance.now();
       const generationResponse = await fetch("/api/generate-analysis", {
         method: "POST",
         headers: {
@@ -1936,9 +1799,35 @@ export default function App() {
         throw new Error(errMessage);
       }
 
+      const generateDurationMs = Math.round((performance.now() - generateT0) * 10) / 10;
       setAnalysisStep("Parsing cognitive matrices output...");
 
       const analysis: AnalysisResult = await generationResponse.json();
+
+      setClientTraces([
+        {
+          id: "client_extract",
+          stage: "Client Document Extraction",
+          algorithm: "DOMPurify + Multipart Upload",
+          complexity: "O(N)",
+          durationMs: extractDurationMs,
+          status: "passed",
+          detail: `Parsed ${pageCount || 1} page(s) and sanitized job description context.`,
+          timestamp: new Date().toISOString(),
+        },
+        {
+          id: "client_generate",
+          stage: "Server Intelligence Sync",
+          algorithm: "Indexed BM25 + Year-5026 Synthesis",
+          complexity: "O(N + E log V)",
+          durationMs: generateDurationMs,
+          status: "passed",
+          detail: linkedinUrl.trim() || linkedinData.trim()
+            ? "Cross-checked resume against linked profile context."
+            : "LinkedIn omitted: strictly excluded from scoring with zero penalty.",
+          timestamp: new Date().toISOString(),
+        },
+      ]);
 
       analysis.careerPath = analysis.careerPath || {
         topRole: "Candidate",
@@ -2102,25 +1991,7 @@ export default function App() {
 
   const exportToExcel = async () => {
     if (!result) return;
-    const XLSX = await import("xlsx");
-    const data = [
-      { Category: "Overall Intelligence Score", Value: result.overallScore },
-      { Category: "ATS Engine Compatibility", Value: result.atsCompatibility },
-      { Category: "Skill Vector Density", Value: result.skillsMatch },
-      {
-        Category: "Formatting Health",
-        Value: result.atsAnalysis.formattingScore,
-      },
-      { Category: "Primary Trajectory", Value: result.careerPath.topRole },
-      ...result.skillGapReport.map((sg) => ({
-        Category: `Gap: ${sg.skill}`,
-        Value: sg.importance,
-      })),
-    ];
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "AI_Report");
-    XLSX.writeFile(wb, "Autonomous_Career_Report.xlsx");
+    await exportAnalysisToExcel(result);
   };
 
   const exportToCSV = () => {
@@ -2186,15 +2057,14 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-3 text-xs font-bold text-zinc-600 dark:text-zinc-300">
-            {/* Theme Toggle: White Studio vs Obsidian Dark */}
+            {/* Theme Toggle: White Studio vs Obsidian Dark vs Year-5026 Quantum Obsidian */}
             <div className="flex items-center bg-zinc-100 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200 dark:border-zinc-800">
               <button
                 type="button"
                 onClick={() => {
                   setCurrentTheme("canva-light");
-                  document.documentElement.setAttribute("data-theme", "canva-light");
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                   currentTheme === "canva-light"
                     ? "bg-white text-violet-700 shadow-sm font-extrabold"
                     : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
@@ -2208,9 +2078,8 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setCurrentTheme("figma-dark");
-                  document.documentElement.setAttribute("data-theme", "figma-dark");
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                   currentTheme === "figma-dark"
                     ? "bg-zinc-950 text-white shadow-sm font-extrabold border border-zinc-800"
                     : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
@@ -2219,6 +2088,21 @@ export default function App() {
               >
                 <Moon className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Dark</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentTheme("quantum-5026");
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  currentTheme === "quantum-5026"
+                    ? "bg-[#4c1d95] text-white shadow-sm font-extrabold border border-[#7e22ce]"
+                    : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
+                }`}
+                title="Switch to Year-5026 Quantum Obsidian Theme"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">5026</span>
               </button>
             </div>
 
@@ -3183,7 +3067,7 @@ export default function App() {
                           ? "#e11d48"
                           : isDragActive
                             ? "#7e22ce"
-                            : currentTheme === "figma-dark"
+                            : currentTheme === "figma-dark" || currentTheme === "quantum-5026"
                               ? "rgba(255,255,255,0.18)"
                               : "rgba(113,113,122,0.38)",
                       }}
@@ -5032,6 +4916,16 @@ AWS Certified Solutions Architect – Associate (2022)`;
                       <span>{isExecutiveMode ? "Brief Active" : "Executive Brief"}</span>
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={() => setIsTraceDrawerOpen(true)}
+                      className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-bold transition-colors duration-150 flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+                      title="Inspect execution telemetry, BM25/Dijkstra complexity, and SHA-256 verification"
+                    >
+                      <Terminal className="h-4 w-4 text-[#7e22ce] dark:text-purple-400" />
+                      <span>Engine Trace</span>
+                    </button>
+
                     {/* Unified Export Menu */}
                     <div className="relative">
                       <button
@@ -5130,7 +5024,7 @@ AWS Certified Solutions Architect – Associate (2022)`;
                   </div>
                 </div>
 
-                {/* Simplified 4-Tab Studio Navigation */}
+                {/* Simplified 5-Tab Studio Navigation */}
                 <div className="flex items-center justify-between gap-4 p-1.5 bg-zinc-100/90 dark:bg-zinc-900/90 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 overflow-x-auto no-print">
                   <div className="flex items-center gap-1 min-w-max">
                     {[
@@ -5138,6 +5032,7 @@ AWS Certified Solutions Architect – Associate (2022)`;
                       { id: "skills", label: "Skills & Keywords", icon: Target, badge: `${(result.missingSkills?.length ?? result.skillGapReport?.length ?? 0)} Gaps` },
                       { id: "career", label: "Career & Prep", icon: TrendingUp },
                       { id: "canvas", label: "Resume Canvas", icon: FileText, badge: file ? "Live" : undefined },
+                      { id: "future", label: "Year 5026 Lab", icon: Sparkles, badge: "3000y" },
                     ].map((tab) => {
                       const Icon = tab.icon;
                       const isActive = activeStudioTab === tab.id;
@@ -5277,6 +5172,7 @@ AWS Certified Solutions Architect – Associate (2022)`;
                               score={result.overallScore}
                               label=""
                               color="#4c1d95"
+                              delay={0}
                               subtitle="Combines skill overlap, ATS readability, and measurable achievement quality."
                             />
                           </GlassCard>
@@ -5289,6 +5185,7 @@ AWS Certified Solutions Architect – Associate (2022)`;
                               score={result.atsCompatibility}
                               label=""
                               color="#7e22ce"
+                              delay={60}
                               subtitle="How cleanly recruiting software extracts your headings, dates, and experience."
                             />
                           </GlassCard>
@@ -5301,6 +5198,7 @@ AWS Certified Solutions Architect – Associate (2022)`;
                               score={result.skillsMatch}
                               label=""
                               color="#4c1d95"
+                              delay={120}
                               subtitle="Direct alignment between your documented skills and target job keywords."
                             />
                           </GlassCard>
@@ -5317,6 +5215,7 @@ AWS Certified Solutions Architect – Associate (2022)`;
                               }
                               label=""
                               color="#7e22ce"
+                              delay={180}
                               subtitle="Layout hierarchy, readability, and quantified impact in your bullet points."
                             />
                           </GlassCard>
@@ -6835,6 +6734,15 @@ AWS Certified Solutions Architect – Associate (2022)`;
                   </div>
                 </div>
               )}
+
+              {activeStudioTab === "future" && !isExecutiveMode && (
+                <PanelErrorBoundary compact title="Year-5026 Future Intelligence Lab">
+                  <FutureIntelligenceTab
+                    result={result}
+                    onOpenTraceDrawer={() => setIsTraceDrawerOpen(true)}
+                  />
+                </PanelErrorBoundary>
+              )}
             </div>
           )}
       </main>
@@ -7012,6 +6920,15 @@ AWS Certified Solutions Architect – Associate (2022)`;
           onClearPendingPatch={() => setPendingPatchToApply(null)}
         />
       </PanelErrorBoundary>
+
+      {/* Collapsible Analysis Engine Trace Log Drawer */}
+      <EngineTraceDrawer
+        isOpen={isTraceDrawerOpen}
+        onClose={() => setIsTraceDrawerOpen(false)}
+        serverTraces={result?.futureIntelligence?.engineTrace || []}
+        clientTraces={clientTraces}
+        attestationDigest={result?.futureIntelligence?.attestation?.attestationDigest}
+      />
 
       {/* Printable Report Component for PDF Export */}
       <FullReportPrintView ref={fullReportPrintRef} result={result} />

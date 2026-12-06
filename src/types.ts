@@ -53,6 +53,82 @@ export interface BulletAnalysisItem {
   suggestedRewrite: string;
 }
 
+export interface SkillHalfLifeNode {
+  skill: string;
+  category: string;
+  tier: "Perennial Invariant" | "Architectural Core" | "Ephemeral Syntax";
+  halfLifeYears: number;
+  retention2030: number;
+  retention2050: number;
+  retention5026: number;
+  automationExposure: number; // 0-100 (lower is safer)
+  invariantAnchor: string;
+}
+
+export interface ResilienceHorizonReport {
+  horizonYear: 2026 | 2050 | 5026;
+  label: string;
+  immunityScore: number;
+  automationRiskPct: number;
+  vulnerableBulletsCount: number;
+  irreducibleBulletsCount: number;
+  narrative: string;
+  obsolescenceMitigations: {
+    originalTask: string;
+    riskLevel: "High" | "Moderate" | "Low";
+    irreducibleUpgrade: string;
+  }[];
+}
+
+export interface CareerDagStep {
+  stepOrder: number;
+  nodeId: string;
+  roleTitle: string;
+  horizon: string;
+  requiredSkill: string;
+  transitionCost: number;
+  resilienceGain: number;
+  cumulativeResilience: number;
+  rationale: string;
+}
+
+export interface CryptographicAttestation {
+  algorithm: "SHA-256";
+  attestationDigest: string;
+  resumeFingerprint: string;
+  linkedinStatus: "verified" | "missing_excluded";
+  calibrationEpoch: number;
+  engineVersion: string;
+  issuedAt: string;
+  checksPassed: string[];
+}
+
+export interface EngineTraceEntry {
+  id: string;
+  stage: string;
+  algorithm: string;
+  complexity: string;
+  durationMs: number;
+  status: "passed" | "warn" | "info";
+  detail: string;
+  timestamp: string;
+}
+
+export interface FutureIntelligenceData {
+  algorithmicProfile: string;
+  skillHalfLives: SkillHalfLifeNode[];
+  resilienceHorizons: ResilienceHorizonReport[];
+  optimalCareerPath: {
+    algorithm: string;
+    totalTransitionCost: number;
+    targetArchetype: string;
+    projected5026Resilience: number;
+    steps: CareerDagStep[];
+  };
+  attestation: CryptographicAttestation;
+  engineTrace: EngineTraceEntry[];
+}
+
 export interface AnalysisResult {
   overallScore: number;
   atsCompatibility: number;
@@ -129,6 +205,7 @@ export interface AnalysisResult {
   globalBenchmarking?: string;
   recruiterSummary?: string;
   targetRole?: string;
+  futureIntelligence?: FutureIntelligenceData;
   atsMetadata?: {
     ocrUsed?: boolean;
     isScannedPdf?: boolean;

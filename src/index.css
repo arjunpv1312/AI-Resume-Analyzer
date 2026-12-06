@@ -1,11 +1,11 @@
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *, [data-theme="figma-dark"], [data-theme="figma-dark"] *));
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="figma-dark"], [data-theme="figma-dark"] *, [data-theme="quantum-5026"], [data-theme="quantum-5026"] *));
 
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Outfit", sans-serif;
-  
+
   --color-brand-deep: var(--brand-deep);
   --color-brand-base: var(--brand-base);
   --color-brand-teal: var(--brand-teal);
@@ -59,6 +59,20 @@
     --brand-purple: #7e22ce;
   }
 
+  /* Theme: Year-5026 Quantum Obsidian */
+  :root[data-theme="quantum-5026"] {
+    --brand-deep: #05040a;
+    --brand-base: #0c0916;
+    --brand-surface: #0c0916;
+    --brand-border: rgba(126, 34, 206, 0.32);
+    --brand-text-main: #f4f4f5;
+    --brand-text-muted: #a1a1aa;
+    --brand-teal: #9333ea;
+    --brand-glow: #c084fc;
+    --brand-accent: #4c1d95;
+    --brand-purple: #7e22ce;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: var(--brand-deep);
@@ -79,9 +93,30 @@
   }
 }
 
+@keyframes scorecard-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-scorecard-enter {
+  animation: scorecard-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-scorecard-enter {
+    animation: none !important;
+  }
+}
+
 @layer components {
   .bg-gradient-body {
-    background-image: 
+    background-image:
       radial-gradient(at 0% 0%, rgba(76, 29, 149, 0.05), transparent 48%),
       radial-gradient(at 100% 100%, rgba(126, 34, 206, 0.045), transparent 48%);
     background-attachment: fixed;
@@ -92,7 +127,7 @@
   .glass-panel {
     @apply bg-white border border-zinc-200 rounded-2xl shadow-sm transition-colors duration-150;
   }
-  
+
   .glass-card {
     @apply bg-white border border-zinc-200 rounded-2xl shadow-sm transition-colors duration-150 hover:border-[#4c1d95]/40;
   }
@@ -120,122 +155,120 @@
   }
 }
 
-/* White Studio Theme Defaults */
-:root:not([data-theme="figma-dark"]) {
+/* White Studio Theme Defaults (Strictly excluded when figma-dark OR quantum-5026 is active) */
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) {
   color-scheme: light;
 }
 
-:root:not([data-theme="figma-dark"]) body {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) body {
   background-color: #fafafa;
   color: #09090b;
 }
 
-/* Scope light-mode contrast adjustments ONLY to light surfaces (.glass-card, .glass-panel, .light-adaptive),
-   never overriding intentionally dark-themed obsidian containers (.dark-studio). */
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) :where(h1, h2, h3, h4) {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) :where(h1, h2, h3, h4) {
   color: #09090b;
 }
 
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-white:not(.keep-white) {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-white:not(.keep-white) {
   color: #09090b;
 }
 
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-slate-200,
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-zinc-200 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-slate-200,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-zinc-200 {
   color: #27272a;
 }
 
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-slate-300,
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-slate-400,
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-zinc-300,
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-zinc-400 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-slate-300,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-slate-400,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-zinc-300,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-zinc-400 {
   color: #3f3f46;
 }
 
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-slate-500,
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-zinc-500 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-slate-500,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) .text-zinc-500 {
   color: #52525b;
 }
 
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel) .bg-white\/5,
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel) .bg-white\/\[0\.02\],
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel) .bg-white\/\[0\.03\],
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel) .bg-white\/\[0\.05\] {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel) .bg-white\/5,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel) .bg-white\/\[0\.02\],
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel) .bg-white\/\[0\.03\],
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel) .bg-white\/\[0\.05\] {
   background-color: #f4f4f5;
 }
 
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel) .border-white\/10,
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel) .border-white\/5,
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel) .border-white\/\[0\.05\] {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel) .border-white\/10,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel) .border-white\/5,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel) .border-white\/\[0\.05\] {
   border-color: #e4e4e7;
 }
 
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel) :where(.bg-\[\#0A0A15\]\/80, .bg-\[\#0A0A15\]\/60, .bg-\[\#0A0A15\], .bg-\[\#09090b\]\/80, .bg-\[\#09090b\]) {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel) :where(.bg-\[\#0A0A15\]\/80, .bg-\[\#0A0A15\]\/60, .bg-\[\#0A0A15\], .bg-\[\#09090b\]\/80, .bg-\[\#09090b\]) {
   background-color: #f4f4f5;
   color: #09090b;
 }
 
 /* Preserve white text inside solid violet, purple, obsidian, or crimson CTA buttons even inside light cards */
-:root:not([data-theme="figma-dark"]) button:where(.bg-violet-600, .bg-violet-700, .bg-purple-600, .bg-purple-700, .bg-rose-600, .bg-zinc-900, .bg-zinc-950, .bg-neutral-900, .bg-black, .bg-gradient-to-r, .btn-primary).text-white,
-:root:not([data-theme="figma-dark"]) button:where(.bg-violet-600, .bg-violet-700, .bg-purple-600, .bg-purple-700, .bg-rose-600, .bg-zinc-900, .bg-zinc-950, .bg-neutral-900, .bg-black, .bg-gradient-to-r, .btn-primary).text-white *,
-:root:not([data-theme="figma-dark"]) .btn-primary,
-:root:not([data-theme="figma-dark"]) .btn-primary * {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) button:where(.bg-violet-600, .bg-violet-700, .bg-purple-600, .bg-purple-700, .bg-rose-600, .bg-zinc-900, .bg-zinc-950, .bg-neutral-900, .bg-black, .bg-gradient-to-r, .btn-primary).text-white,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) button:where(.bg-violet-600, .bg-violet-700, .bg-purple-600, .bg-purple-700, .bg-rose-600, .bg-zinc-900, .bg-zinc-950, .bg-neutral-900, .bg-black, .bg-gradient-to-r, .btn-primary).text-white *,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .btn-primary,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .btn-primary * {
   color: #ffffff;
 }
 
 /* Deepen light-toned violet/purple/crimson accent text on light card surfaces for >=4.5:1 contrast */
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) :where(.text-violet-200, .text-violet-300, .text-violet-400):not(.dark-studio *):not(button.bg-zinc-900 *):not(button.bg-zinc-950 *) {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) :where(.text-violet-200, .text-violet-300, .text-violet-400):not(.dark-studio *):not(button.bg-zinc-900 *):not(button.bg-zinc-950 *) {
   color: #4c1d95;
 }
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) :where(.text-purple-200, .text-purple-300, .text-purple-400):not(.dark-studio *):not(button.bg-zinc-900 *):not(button.bg-zinc-950 *) {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) :where(.text-purple-200, .text-purple-300, .text-purple-400):not(.dark-studio *):not(button.bg-zinc-900 *):not(button.bg-zinc-950 *) {
   color: #6b21a8;
 }
-:root:not([data-theme="figma-dark"]) :where(.glass-card, .glass-panel, .light-adaptive) :where(.text-rose-200, .text-rose-300, .text-rose-400):not(.dark-studio *) {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.glass-card, .glass-panel, .light-adaptive) :where(.text-rose-200, .text-rose-300, .text-rose-400):not(.dark-studio *) {
   color: #be123c;
 }
 
 /* Protect intentionally dark obsidian studios, drawers, and modals from light-mode text inversion */
-:root:not([data-theme="figma-dark"]) :where(.dark-studio, .dark-studio *) {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) :where(.dark-studio, .dark-studio *) {
   color-scheme: dark;
 }
-:root:not([data-theme="figma-dark"]) .dark-studio .text-white {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-white {
   color: #ffffff;
 }
-:root:not([data-theme="figma-dark"]) .dark-studio .text-slate-100,
-:root:not([data-theme="figma-dark"]) .dark-studio .text-zinc-100 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-slate-100,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-zinc-100 {
   color: #f4f4f5;
 }
-:root:not([data-theme="figma-dark"]) .dark-studio .text-slate-200,
-:root:not([data-theme="figma-dark"]) .dark-studio .text-zinc-200 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-slate-200,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-zinc-200 {
   color: #e4e4e7;
 }
-:root:not([data-theme="figma-dark"]) .dark-studio .text-slate-300,
-:root:not([data-theme="figma-dark"]) .dark-studio .text-zinc-300 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-slate-300,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-zinc-300 {
   color: #d4d4d8;
 }
-:root:not([data-theme="figma-dark"]) .dark-studio .text-slate-400,
-:root:not([data-theme="figma-dark"]) .dark-studio .text-zinc-400 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-slate-400,
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-zinc-400 {
   color: #a1a1aa;
 }
-:root:not([data-theme="figma-dark"]) .dark-studio .text-violet-300 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-violet-300 {
   color: #c4b5fd;
 }
-:root:not([data-theme="figma-dark"]) .dark-studio .text-violet-400 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-violet-400 {
   color: #a78bfa;
 }
-:root:not([data-theme="figma-dark"]) .dark-studio .text-purple-300 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-purple-300 {
   color: #d8b4fe;
 }
-:root:not([data-theme="figma-dark"]) .dark-studio .text-purple-400 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-purple-400 {
   color: #c084fc;
 }
-:root:not([data-theme="figma-dark"]) .dark-studio .text-rose-300 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-rose-300 {
   color: #fda4af;
 }
-:root:not([data-theme="figma-dark"]) .dark-studio .text-rose-400 {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio .text-rose-400 {
   color: #fb7185;
 }
-:root:not([data-theme="figma-dark"]) .dark-studio :where(h1, h2, h3, h4) {
+:root:not([data-theme="figma-dark"]):not([data-theme="quantum-5026"]) .dark-studio :where(h1, h2, h3, h4) {
   color: inherit;
 }
 
@@ -263,6 +296,41 @@
 
 [data-theme="figma-dark"] .glow-text-accent {
   @apply text-transparent bg-clip-text bg-gradient-to-r from-[#a855f7] via-[#c084fc] to-[#7e22ce] font-extrabold;
+}
+
+/* Year-5026 Quantum Obsidian Theme Overrides */
+[data-theme="quantum-5026"] {
+  color-scheme: dark;
+}
+
+[data-theme="quantum-5026"] body {
+  background-color: #05040a;
+  color: #f4f4f5;
+}
+
+[data-theme="quantum-5026"] .bg-gradient-body {
+  background-image:
+    linear-gradient(to right, rgba(126, 34, 206, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(126, 34, 206, 0.055) 1px, transparent 1px),
+    radial-gradient(at 15% 10%, rgba(76, 29, 149, 0.24), transparent 52%),
+    radial-gradient(at 88% 88%, rgba(126, 34, 206, 0.16), transparent 52%);
+  background-size: 48px 48px, 48px 48px, 100% 100%, 100% 100%;
+}
+
+[data-theme="quantum-5026"] .glass-panel {
+  @apply bg-[#0c0916]/95 border-[#4c1d95]/45 shadow-2xl;
+}
+
+[data-theme="quantum-5026"] .glass-card {
+  @apply bg-[#0c0916]/90 border-[#4c1d95]/40 shadow-lg hover:border-[#a855f7]/60;
+}
+
+[data-theme="quantum-5026"] .glow-text {
+  @apply text-white font-extrabold tracking-tight;
+}
+
+[data-theme="quantum-5026"] .glow-text-accent {
+  @apply text-transparent bg-clip-text bg-gradient-to-r from-[#c084fc] via-[#a855f7] to-[#7e22ce] font-extrabold;
 }
 
 /* Print-Friendly Mode */
