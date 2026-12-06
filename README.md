@@ -42,7 +42,8 @@ A full-stack, zero-storage resume evaluation, ATS calibration, and multi-horizon
 |  Security & Resilience Layer                                                |
 |  - Magic-byte file validation + strict MIME/extension allowlists            |
 |  - Payload structure guard (blocks prototype keys, `$` operators, >15 depth)|
-|  - Tiered rate limiters (general API 150/15m, uploads 45/15m, AI 60/15m)    |
+|  - Token Bucket limiters (global 150, AI 60, uploads 45, LinkedIn 30)       |
+|  - Emits `X-RateLimit-Remaining`, `X-RateLimit-Limit`, `Retry-After` headers|
 |  - XML boundary tagging (`<untrusted_*>`) + character escaping on AI prompts|
 |  - Response secret redaction interceptor & sanitized error responses        |
 +---------------------+-----------------------------------+-------------------+
@@ -69,8 +70,8 @@ A full-stack, zero-storage resume evaluation, ATS calibration, and multi-horizon
    - JSON & URL-encoded payloads enforce a `2 MB` body cap and recursive inspection rejecting prototype-modifying keys (`__proto__`, `constructor`, `prototype`), operator-prefixed object keys (`$*`), and nesting deeper than 15 levels.
 3. **AI Prompt Boundary Protection**:
    - All user-supplied resume text, job descriptions, bullet points, LinkedIn contexts, and chat history pass through `sanitizePromptInput` (control character stripping, `<`/`>` neutralization, bounded lengths) and are wrapped in `<untrusted_*>` boundary tags paired with an explicit system security boundary directive.
-4. **Workload & Resource Guardrails**:
-   - Separate rate limiters protect standard `/api/*` endpoints (`150` req / 15 min), file uploads (`/api/analyze`: `45` req / 15 min), and AI generation routes (`60` req / 15 min).
+4. **Workload, Brute-Force & Resource Guardrails**:
+   - An `O(1)` **Token Bucket** middleware (`server/tokenBucket.ts`) meters every `/api/*` endpoint (`150` burst / continuous refill) and emits `X-RateLimit-Remaining`, `X-RateLimit-Limit`, `X-RateLimit-Reset`, and `Retry-After` headers. Tighter buckets protect AI generation (`60`), file uploads (`45`), and LinkedIn token/profile endpoints (`30`) against brute-force and credential stuffing bursts.
    - Tesseract OCR workers always execute inside `try ... finally` blocks calling `worker.terminate()` to prevent thread/memory leaks on malformed files.
 5. **Output Safety & Error Hygiene**:
    - SVG trust badges escape dynamic text via `escapeXml` and serve with `X-Content-Type-Options: nosniff` and sandboxed inline `Content-Security-Policy`.

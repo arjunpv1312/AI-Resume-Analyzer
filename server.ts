@@ -12,7 +12,7 @@ import { createWorker } from "tesseract.js";
 import pdf from "pdf-parse/lib/pdf-parse.js";
 
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
+import { createTokenBucketMiddleware } from "./server/tokenBucket";
 import {
   runAtsSimulation,
   generateDeepDeterministicAnalysis,
@@ -55,38 +55,33 @@ async function startServer() {
     // Custom key generator using X-Forwarded-For to fix the Forwarded header warning
     const PORT = 3000;
 
-    // Rate limiting across all /api compute endpoints (exempt /api/health)
-    const limiter = rateLimit({
-      windowMs: 15 * 60 * 1000, // 15 minutes
-      max: 150, // generous limit for shared proxy IPs during active sessions
-      message: { error: "Too many requests, please try again later." },
-      standardHeaders: true,
-      legacyHeaders: false,
-      validate: {
-        xForwardedForHeader: false,
-      },
+    // Token Bucket rate limiting across all /api endpoints (protects against brute-force & credential stuffing)
+    const limiter = createTokenBucketMiddleware({
+      name: "api-global",
+      capacity: 150,
+      refillPerSecond: 150 / 900, // Refills 150 tokens per 15-minute window
+      message: "Too many requests, please try again later.",
     });
 
-    const uploadLimiter = rateLimit({
-      windowMs: 15 * 60 * 1000,
-      max: 45,
-      message: { error: "Too many file upload requests, please try again shortly." },
-      standardHeaders: true,
-      legacyHeaders: false,
-      validate: {
-        xForwardedForHeader: false,
-      },
+    const uploadLimiter = createTokenBucketMiddleware({
+      name: "api-upload",
+      capacity: 45,
+      refillPerSecond: 45 / 900, // Refills 45 upload tokens per 15-minute window
+      message: "Too many file upload requests, please try again shortly.",
     });
 
-    const aiLimiter = rateLimit({
-      windowMs: 15 * 60 * 1000,
-      max: 60,
-      message: { error: "AI analysis quota limit reached for this window. Please wait a few minutes." },
-      standardHeaders: true,
-      legacyHeaders: false,
-      validate: {
-        xForwardedForHeader: false,
-      },
+    const aiLimiter = createTokenBucketMiddleware({
+      name: "api-ai",
+      capacity: 60,
+      refillPerSecond: 60 / 900, // Refills 60 AI compute tokens per 15-minute window
+      message: "AI analysis quota limit reached for this window. Please wait a few minutes.",
+    });
+
+    const linkedinLimiter = createTokenBucketMiddleware({
+      name: "api-linkedin-auth",
+      capacity: 30,
+      refillPerSecond: 30 / 900, // Tighter burst protection for OAuth token & profile lookup routes
+      message: "Too many profile verification attempts. Please wait a moment before retrying.",
     });
 
     // Middlewares
@@ -128,14 +123,15 @@ async function startServer() {
     }
 
     app.use("/api/", (req, res, next) => {
-      if (
-        hasDangerousObjectStructure(req.body) ||
-        hasDangerousObjectStructure(req.query)
-      ) {
-        return res.status(400).json({ error: "Invalid payload structure detected." });
-      }
-      if (req.path === "/health") return next();
-      return limiter(req, res, next);
+      return limiter(req, res, () => {
+        if (
+          hasDangerousObjectStructure(req.body) ||
+          hasDangerousObjectStructure(req.query)
+        ) {
+          return res.status(400).json({ error: "Invalid payload structure detected." });
+        }
+        return next();
+      });
     });
 
     // Prompt injection boundary sanitizer: neutralizes tag breakouts and strips control bytes
@@ -784,7 +780,7 @@ async function startServer() {
     );
 
     // LinkedIn Profile Verification & Normalization Endpoint
-    app.post("/api/linkedin/validate", (req, res) => {
+    app.post("/api/linkedin/validate", linkedinLimiter, (req, res) => {
       const { url } = req.body || {};
       if (!url || typeof url !== "string") {
         return res.status(400).json({ error: "LinkedIn URL or handle is required" });
@@ -809,7 +805,7 @@ async function startServer() {
 
     // LinkedIn Profile Retrieval & AI Verification Endpoint
     // Handles LinkedIn authentication (OAuth Bearer tokens) and anti-scraping 999 mitigation
-    app.post("/api/linkedin/retrieve", async (req, res) => {
+    app.post("/api/linkedin/retrieve", linkedinLimiter, async (req, res) => {
       try {
         const { url, accessToken, resumeContext } = req.body || {};
         const authHeader = req.headers.authorization;
@@ -978,7 +974,7 @@ async function startServer() {
     });
 
     // Real-Time LinkedIn Trust Score & Profile-vs-Resume Credibility Verification Endpoint
-    app.post("/api/linkedin/verify-trust", async (req, res) => {
+    app.post("/api/linkedin/verify-trust", linkedinLimiter, async (req, res) => {
       try {
         const {
           linkedinUrl = "",
