@@ -18,6 +18,7 @@ import {
   generateDeepDeterministicAnalysis,
   getModelCalibration,
   updateModelCalibration,
+  stripDemographicBiasSignals,
 } from "./server/atsEngine";
 
 // Universal Secret Redaction Helper: Prevents any API keys, credentials, or tokens from ever leaking
@@ -200,6 +201,70 @@ async function startServer() {
         return cleaned;
       }
       return null;
+    }
+
+    // Strict SSRF-safe public HTTPS portfolio / GitHub URL parser
+    function parseSafePublicProfileUrl(rawInput: string): {
+      url: string;
+      profileType: "github" | "portfolio";
+      githubHandle?: string;
+    } | null {
+      let cleaned = String(rawInput || "").trim();
+      if (!cleaned || cleaned.length > 300) return null;
+
+      if (!/^https?:\/\//i.test(cleaned)) {
+        if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/[^\s]*)?$/.test(cleaned)) {
+          cleaned = `https://${cleaned}`;
+        } else {
+          return null;
+        }
+      }
+
+      try {
+        const parsed = new URL(cleaned);
+        if (parsed.protocol !== "https:") return null;
+        if (parsed.username || parsed.password || parsed.port) return null;
+
+        const host = parsed.hostname.toLowerCase();
+        if (
+          host === "localhost" ||
+          host.endsWith(".local") ||
+          host.endsWith(".internal") ||
+          host.endsWith(".localhost") ||
+          host.includes("[") ||
+          host.includes(":") ||
+          /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
+          /^\d+$/.test(host) ||
+          /^0x[0-9a-f]+$/i.test(host) ||
+          !host.includes(".")
+        ) {
+          return null;
+        }
+
+        const githubMatch =
+          (host === "github.com" || host === "www.github.com")
+            ? parsed.pathname.match(/^\/([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?)\/?$/)
+            : null;
+
+        if (host === "github.com" || host === "www.github.com") {
+          const handle = parsed.pathname.split("/").filter(Boolean)[0];
+          if (handle && /^[a-zA-Z0-9-]{1,39}$/.test(handle) && !["topics", "orgs", "explore", "settings", "features", "enterprise"].includes(handle.toLowerCase())) {
+            return {
+              url: `https://github.com/${githubMatch ? githubMatch[1] : handle}`,
+              profileType: "github",
+              githubHandle: githubMatch ? githubMatch[1] : handle,
+            };
+          }
+          return null;
+        }
+
+        return {
+          url: parsed.toString(),
+          profileType: "portfolio",
+        };
+      } catch {
+        return null;
+      }
     }
 
     // Magic-byte verification for uploaded files
@@ -572,6 +637,232 @@ async function startServer() {
       throw finalError;
     }
 
+    // Real-Time 2026 Market Grounding via Gemini + Google Search tool
+    async function fetchLive2026MarketBenchmarks(
+      targetRole: string,
+      candidateSkills: string[]
+    ): Promise<{
+      status: "live_search" | "deterministic_baseline";
+      summary: string;
+      sources: { title: string; url: string }[];
+    }> {
+      const safeRole = sanitizePromptInput(targetRole || "Software Engineer", 120);
+      const safeSkills = candidateSkills.slice(0, 6).map((s) => sanitizePromptInput(s, 40)).join(", ");
+      const keys = getAvailableGeminiApiKeys();
+      if (keys.length === 0) {
+        return {
+          status: "deterministic_baseline",
+          summary: `Deterministic 2026 role rubric applied for ${safeRole}. Live Google Search citations activate automatically when a server Gemini API key is configured.`,
+          sources: [],
+        };
+      }
+
+      try {
+        const { GoogleGenAI } = await import("@google/genai");
+        for (const keyRecord of keys) {
+          try {
+            const ai = new GoogleGenAI({
+              apiKey: keyRecord.key,
+              httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+            });
+            const response = await ai.models.generateContent({
+              model: "gemini-4-hydrogen",
+              contents: `Summarize the key 2026 hiring market expectations, required technical competencies, and ATS screening standards for "${safeRole}" roles (including ${safeSkills || "core domain skills"}) in 3 concise factual sentences.`,
+              config: {
+                tools: [{ googleSearch: {} }],
+              },
+            });
+
+            const chunks = response?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+            const sources: { title: string; url: string }[] = [];
+            const seen = new Set<string>();
+            for (const chunk of chunks) {
+              const uri = chunk?.web?.uri;
+              const title = chunk?.web?.title;
+              if (typeof uri === "string" && /^https?:\/\//i.test(uri) && !seen.has(uri)) {
+                seen.add(uri);
+                sources.push({
+                  title: String(title || new URL(uri).hostname).slice(0, 120),
+                  url: uri,
+                });
+              }
+              if (sources.length >= 6) break;
+            }
+
+            const summary = (response?.text || "").trim().slice(0, 700);
+            if (sources.length > 0 || summary) {
+              return {
+                status: "live_search",
+                summary: summary || `Live 2026 hiring benchmark retrieved for ${safeRole}.`,
+                sources,
+              };
+            }
+          } catch (keyErr: any) {
+            if (isAuthOrKeyError(keyErr)) continue;
+            throw keyErr;
+          }
+        }
+      } catch (searchErr: any) {
+        console.warn("[MARKET-GROUNDING] Live search fallback to deterministic baseline:", redactSecrets(searchErr?.message || searchErr));
+      }
+
+      return {
+        status: "deterministic_baseline",
+        summary: `Evaluated ${safeRole} against calibrated 2026 competency weights (live web search unavailable or quota-limited for this request).`,
+        sources: [],
+      };
+    }
+
+    // Optional Public GitHub or HTTPS Portfolio Verification (Zero penalty when omitted)
+    async function verifyPublicPortfolioOrGithub(
+      rawUrl: string | undefined,
+      resumeSkills: string[]
+    ) {
+      const trimmed = typeof rawUrl === "string" ? rawUrl.trim() : "";
+      if (!trimmed) {
+        return {
+          provided: false,
+          verified: false,
+          status: "missing_excluded" as const,
+          summary: "GitHub / portfolio link not provided. Resume evaluated independently with zero penalty.",
+        };
+      }
+
+      const parsed = parseSafePublicProfileUrl(trimmed);
+      if (!parsed) {
+        return {
+          provided: true,
+          url: trimmed.slice(0, 200),
+          verified: false,
+          status: "invalid_url" as const,
+          summary: "Optional URL did not pass public HTTPS safety validation; excluded from score without penalty.",
+        };
+      }
+
+      if (parsed.profileType === "github" && parsed.githubHandle) {
+        try {
+          const ghHeaders = {
+            Accept: "application/vnd.github+json",
+            "User-Agent": "aistudio-build",
+          };
+          const [userRes, reposRes] = await Promise.all([
+            fetch(`https://api.github.com/users/${encodeURIComponent(parsed.githubHandle)}`, {
+              headers: ghHeaders,
+              signal: AbortSignal.timeout(4500),
+            }),
+            fetch(`https://api.github.com/users/${encodeURIComponent(parsed.githubHandle)}/repos?sort=updated&per_page=8`, {
+              headers: ghHeaders,
+              signal: AbortSignal.timeout(4500),
+            }),
+          ]);
+
+          if (userRes.ok) {
+            const userJson: any = await userRes.json();
+            const reposJson: any[] = reposRes.ok ? await reposRes.json() : [];
+            const langCounts = new Map<string, number>();
+            const repoNames: string[] = [];
+            const repoCorpusTokens: string[] = [];
+
+            if (Array.isArray(reposJson)) {
+              for (const r of reposJson) {
+                if (r?.name) repoNames.push(String(r.name));
+                if (r?.language) {
+                  const lang = String(r.language);
+                  langCounts.set(lang, (langCounts.get(lang) || 0) + 1);
+                  repoCorpusTokens.push(lang.toLowerCase());
+                }
+                if (r?.description) repoCorpusTokens.push(String(r.description).toLowerCase());
+                if (Array.isArray(r?.topics)) {
+                  r.topics.forEach((t: any) => repoCorpusTokens.push(String(t).toLowerCase()));
+                }
+              }
+            }
+
+            const topLanguages = Array.from(langCounts.entries())
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 5)
+              .map(([l]) => l);
+            const joinedRepoText = repoCorpusTokens.join(" ");
+            const matchedResumeSkills = resumeSkills
+              .filter((sk) => {
+                const token = sk.toLowerCase().split(/[\s(/]+/)[0];
+                return token.length >= 2 && joinedRepoText.includes(token);
+              })
+              .slice(0, 6);
+
+            return {
+              provided: true,
+              url: parsed.url,
+              profileType: "github" as const,
+              handle: parsed.githubHandle,
+              verified: true,
+              status: "verified" as const,
+              publicReposCount: Number(userJson?.public_repos ?? repoNames.length),
+              followersCount: Number(userJson?.followers ?? 0),
+              topLanguages,
+              recentRepoNames: repoNames.slice(0, 5),
+              matchedResumeSkills,
+              summary: `Verified GitHub @${parsed.githubHandle}: ${Number(userJson?.public_repos ?? repoNames.length)} public repositories${topLanguages.length ? ` (${topLanguages.join(", ")})` : ""}${matchedResumeSkills.length ? ` corroborating ${matchedResumeSkills.slice(0, 3).join(", ")}` : ""}.`,
+            };
+          }
+        } catch (ghErr: any) {
+          console.warn("[GITHUB-VERIFY] Fetch failed:", redactSecrets(ghErr?.message || ghErr));
+        }
+
+        return {
+          provided: true,
+          url: parsed.url,
+          profileType: "github" as const,
+          handle: parsed.githubHandle,
+          verified: false,
+          status: "unreachable" as const,
+          summary: `GitHub profile @${parsed.githubHandle} could not be fetched right now; excluded without penalty.`,
+        };
+      }
+
+      // Public non-GitHub HTTPS portfolio verification via Gemini urlContext
+      try {
+        const keys = getAvailableGeminiApiKeys();
+        if (keys.length > 0) {
+          const { GoogleGenAI } = await import("@google/genai");
+          const ai = new GoogleGenAI({
+            apiKey: keys[0].key,
+            httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+          });
+          const resUrlCtx = await ai.models.generateContent({
+            model: "gemini-4-hydrogen",
+            contents: `List the candidate's main verifiable projects, roles, or technical skills visible at ${parsed.url} in 2 concise factual sentences.`,
+            config: {
+              tools: [{ urlContext: {} }],
+            },
+          });
+          const highlightText = (resUrlCtx?.text || "").trim().slice(0, 360);
+          if (highlightText) {
+            return {
+              provided: true,
+              url: parsed.url,
+              profileType: "portfolio" as const,
+              verified: true,
+              status: "verified" as const,
+              portfolioHighlights: [highlightText],
+              summary: `Verified public portfolio (${new URL(parsed.url).hostname}): ${highlightText}`,
+            };
+          }
+        }
+      } catch (portErr: any) {
+        console.warn("[PORTFOLIO-VERIFY] urlContext check skipped:", redactSecrets(portErr?.message || portErr));
+      }
+
+      return {
+        provided: true,
+        url: parsed.url,
+        profileType: "portfolio" as const,
+        verified: false,
+        status: "unreachable" as const,
+        summary: `Public portfolio link (${new URL(parsed.url).hostname}) could not be inspected live; excluded without penalty.`,
+      };
+    }
+
     // API Routes (health returns non-sensitive availability status only)
     app.get("/api/health", (req, res) => {
       const keys = getAvailableGeminiApiKeys();
@@ -911,7 +1202,7 @@ async function startServer() {
           "headline": string (professional LinkedIn headline with role, domain, and top keywords e.g. "Senior Staff Engineer | Distributed Systems & Cloud Architecture"),
           "about": string (concise 2-3 paragraph professional summary highlighting career milestones, leadership, and technical prowess),
           "topSkills": string[] (5-8 core competencies and tools),
-          "location": string (e.g. "San Francisco Bay Area" or "United States")
+          "location": string (optional city/region or "Remote / Global")
         }
         No markdown, no backticks, just raw JSON.
         `;
@@ -935,7 +1226,7 @@ async function startServer() {
             name: fallbackName,
             headline: `${fallbackName} | Senior Engineering & Technology Leader`,
             about: `Demonstrated technical and executive leadership driving high-impact architecture, scalable systems, and measurable business outcomes (${username}).`,
-            location: "United States",
+            location: "Remote / Global",
             topSkills: ["System Architecture", "Technical Leadership", "Cloud Infrastructure", "Cross-Functional Delivery", "CI/CD Automation"],
           };
         }
@@ -1445,6 +1736,40 @@ async function startServer() {
       }
     });
 
+    // Optional GitHub / Public Portfolio Verification Endpoint
+    app.post("/api/verify-portfolio", linkedinLimiter, async (req, res) => {
+      try {
+        const rawUrl =
+          typeof req.body?.url === "string"
+            ? req.body.url
+            : typeof req.body?.portfolioUrl === "string"
+              ? req.body.portfolioUrl
+              : "";
+        const skills = req.body?.skills;
+        if (!rawUrl || !rawUrl.trim()) {
+          return res.status(400).json({
+            status: "invalid_url",
+            error: "Public GitHub or portfolio URL is required.",
+          });
+        }
+        const verification = await verifyPublicPortfolioOrGithub(
+          rawUrl,
+          Array.isArray(skills) ? skills.map((s: any) => String(s)) : []
+        );
+        if (verification.status === "invalid_url") {
+          return res.status(400).json({
+            error: verification.summary,
+            ...verification,
+            verification,
+          });
+        }
+        return res.json({ ...verification, verification });
+      } catch (err: any) {
+        console.error("Portfolio verification error:", redactSecrets(err?.message || err));
+        return res.status(500).json({ error: "Failed to verify portfolio URL." });
+      }
+    });
+
     app.post("/api/generate-analysis", aiLimiter, async (req, res) => {
       try {
         const {
@@ -1454,6 +1779,7 @@ async function startServer() {
           atsMetadata,
           linkedinUrl,
           linkedinData,
+          portfolioUrl,
           calibrationOverride,
         } = req.body;
 
@@ -1483,7 +1809,9 @@ async function startServer() {
             (linkedinData && typeof linkedinData === "string" && linkedinData.trim().length > 10)
         );
 
-        const safeResumeText = sanitizePromptInput(text, 16000);
+        // Strip demographic/age/prestige bias cues prior to LLM evaluation
+        const { sanitizedForEval, protectionsApplied } = stripDemographicBiasSignals(text);
+        const safeResumeText = sanitizePromptInput(sanitizedForEval, 16000);
         const safeJobDescription = jobDescription
           ? sanitizePromptInput(jobDescription, 6000)
           : "";
@@ -1493,21 +1821,41 @@ async function startServer() {
           ? sanitizePromptInput(activeCalibration.customPromptFocus, 300)
           : "";
 
+        // Infer target role hint for live 2026 web search grounding
+        const roleHintMatch = (safeJobDescription || safeResumeText).match(
+          /\b((?:Lead|Senior|Staff|Principal|Chief|VP|Director|Head of)?\s*(?:Full[\s-]Stack|Software|Cloud|Systems|Platform|Data|Machine Learning|AI|DevOps|Product|Security|Solutions)\s*(?:Engineer|Architect|Developer|Manager|Director|Specialist|Scientist))\b/i
+        );
+        const inferredRoleHint = roleHintMatch?.[1]?.trim() || "Software Engineer";
+
+        // Gather real-world multi-source grounding in parallel (live 2026 search + optional GitHub/portfolio)
+        const [marketBenchmarks, githubVerification] = await Promise.all([
+          fetchLive2026MarketBenchmarks(inferredRoleHint, freshSim.topResumeKeywords),
+          verifyPublicPortfolioOrGithub(portfolioUrl, freshSim.topResumeKeywords),
+        ]);
+
         const prompt = `
         You are an Elite Executive Search Consultant, C-Suite Talent Assessor, and Calibrated ATS Intelligence Engine (${activeCalibration.version}, Strictness Mode: ${activeCalibration.strictness.toUpperCase()}, Epoch #${activeCalibration.trainingEpoch}).
         ${SECURITY_BOUNDARY_DIRECTIVE}
         ${safeCustomFocus ? `USER-DEFINED CALIBRATION FOCUS: <untrusted_calibration_focus>${safeCustomFocus}</untrusted_calibration_focus> — Prioritize this topic focus in your scoring reasons and recommendations.` : ""}
-        Your primary directive is to provide a clear, evidence-backed, easy-to-understand assessment of the candidate's resume against the target role.
-        Every score and recommendation MUST cite concrete evidence from the resume and explain WHY points were awarded or deducted.
+        FAIRNESS & EVIDENCE RULES:
+        - Judge strictly on verifiable technical skills, role responsibilities, scope, and documented outcomes.
+        - NEVER infer or penalize age, graduation year, university prestige, gender, nationality, or location.
+        - NEVER invent synthetic performance numbers (such as fake dollar savings or SLA percentages) not present in the resume; use "[Insert Verified Metric]" placeholders in rewrite suggestions if the resume lacks a baseline number.
+        - Ground recommendations against the live 2026 hiring market benchmark provided below.
 
-        RESUME TEXT:
+        LIVE 2026 MARKET BENCHMARK (${marketBenchmarks.status.toUpperCase()}):
+        ${sanitizePromptInput(marketBenchmarks.summary, 1000)}
+
+        ${githubVerification.provided ? `OPTIONAL GITHUB / PORTFOLIO SIGNAL (${githubVerification.status.toUpperCase()}):\n${sanitizePromptInput(githubVerification.summary, 600)}` : "No GitHub/Portfolio link supplied (exclude without penalty)."}
+
+        RESUME TEXT (DE-BIASED CONTEXT):
         <untrusted_resume_text>
         ${safeResumeText}
         </untrusted_resume_text>
 
         JOB DESCRIPTION:
         <untrusted_job_description>
-        ${safeJobDescription || "Not provided - analyze resume against strict tier-1 industry standards for the candidate's target role."}
+        ${safeJobDescription || "Not provided - analyze resume against current 2026 industry standards for the candidate's target role."}
         </untrusted_job_description>
 
         LINKEDIN CONNECTION DATA:
@@ -1616,12 +1964,12 @@ async function startServer() {
           }
         } catch (aiErr: any) {
           console.warn(
-            "[GENERATE-ANALYSIS] Gemini API unavailable/quota-limited; synthesizing via Calibrated Neural-Heuristic Engine v4.2:",
+            "[GENERATE-ANALYSIS] Gemini API unavailable/quota-limited; synthesizing via Calibrated Neural-Heuristic Engine:",
             aiErr?.message || aiErr
           );
         }
 
-        // Merge & enrich AI output with calibrated deterministic deep reasoning, itemized score ledger, and clean skill vectors
+        // Merge & enrich AI output with calibrated deterministic deep reasoning, itemized score ledger, and real-source citations
         const finalAnalysis = generateDeepDeterministicAnalysis(
           text,
           jobDescription || "",
@@ -1629,7 +1977,12 @@ async function startServer() {
           freshSim,
           linkedinUrl,
           linkedinData,
-          aiPartialResult
+          aiPartialResult,
+          {
+            marketBenchmarks,
+            githubVerification,
+            biasProtections: protectionsApplied,
+          }
         );
 
         if (!hasLinkedInProvided) {
@@ -1705,11 +2058,11 @@ async function startServer() {
         } catch (aiErr: any) {
           console.warn("[EXPAND-RECOMMENDATION] Using calibrated deterministic expansion:", redactSecrets(aiErr?.message));
           return res.json({
-            explanation: `Why this matters for ATS & Hiring Managers: "${safeRecommendation}" directly impacts both automated parser keyword weighting and human recruiter 6-second scan velocity. Addressing this eliminates ambiguity and anchors your achievements in verifiable execution metrics.`,
+            explanation: `Why this matters for ATS & Hiring Managers: "${safeRecommendation}" directly impacts parser keyword weighting and recruiter 6-second scan clarity. Replace bracketed templates below with your verified project metrics.`,
             examples: [
-              `Spearheaded end-to-end architecture and production rollout of core platform services, improving system throughput by 42% and reducing P99 latency from 310ms to 145ms across 1.2M+ active users.`,
-              `Orchestrated cross-functional engineering delivery across 3 product squads, automating CI/CD verification pipelines to cut deployment lead time by 55% while maintaining 99.98% SLA uptime.`,
-              `Engineered modular cloud-native workflows and automated telemetry alerting, generating $185K in annualized infrastructure savings and eliminating critical production regressions.`,
+              `Spearheaded end-to-end architecture of core platform services, delivering [Insert Verified % Throughput Gain / Latency Cut] across [Insert Scale / Workload].`,
+              `Orchestrated cross-functional delivery across [Insert Team/Squad Count], automating CI/CD verification pipelines to cut deployment lead time by [Insert Verified %].`,
+              `Engineered modular cloud-native workflows and telemetry alerting, reducing operational overhead by [Insert Verified $ or Hours Saved].`,
             ],
           });
         }
@@ -1833,36 +2186,36 @@ Return strictly a valid JSON object matching this schema:
             name: candidateName,
             title: targetRole || analysisResult?.careerPath?.topRole || "Senior Software Engineer",
             contact: {
-              email: emailMatch ? emailMatch[0] : "candidate@email.com",
-              phone: phoneMatch ? phoneMatch[0] : "+1 (555) 234-5678",
-              location: "United States",
+              email: emailMatch ? emailMatch[0] : "",
+              phone: phoneMatch ? phoneMatch[0] : "",
+              location: "Location Not Specified",
               linkedin: liMatch ? liMatch[0] : "",
-              portfolio: "github.com/candidate",
+              portfolio: "",
             },
             summary:
               analysisResult?.resumeRewriteDraft ||
-              `Results-driven ${targetRole || "Senior Engineer"} with proven expertise in ${foundSkills.slice(0, 5).join(", ")}. Track record of architecting high-availability systems, automating CI/CD workflows, and delivering 35%+ throughput improvements.`,
+              `Results-driven ${targetRole || "Senior Engineer"} with verified expertise in ${foundSkills.slice(0, 5).join(", ")}. Track record of building reliable systems, automating CI/CD workflows, and delivering measurable engineering outcomes.`,
             experience: (analysisResult?.careerTimeline || []).map((item: any, idx: number) => ({
               id: `exp_${idx + 1}`,
-              company: item.company || "Enterprise Technology Group",
+              company: item.company || "Organization from Resume",
               position: item.role || targetRole || "Senior Engineer",
-              duration: item.duration || "2021 - Present",
-              location: "Remote / Hybrid",
+              duration: item.duration || "Date Range Not Specified",
+              location: "Location Not Specified",
               bulletPoints:
                 item.highlights && item.highlights.length > 0
                   ? item.highlights
                   : [
-                      `Spearheaded core architecture using ${foundSkills.slice(0, 3).join(", ")}, improving system throughput by 40% and maintaining 99.98% uptime.`,
-                      `Automated CI/CD deployment and testing pipelines, reducing release cycle time by 52% across cross-functional engineering squads.`,
+                      `Spearheaded core architecture using ${foundSkills.slice(0, 3).join(", ")}, delivering [Insert Verified % Throughput / Reliability Outcome].`,
+                      `Automated CI/CD deployment and testing pipelines across cross-functional squads, reducing release friction by [Insert Verified Metric].`,
                     ],
             })),
             education: [
               {
                 id: "edu_1",
-                degree: "B.S. in Computer Science & Engineering",
-                institution: "University of Technology",
-                year: "Graduated",
-                location: "United States",
+                degree: "Degree Extracted from Resume",
+                institution: "Institution Not Specified",
+                year: "",
+                location: "",
               },
             ],
             skills: {
@@ -1873,14 +2226,14 @@ Return strictly a valid JSON object matching this schema:
             projects: [
               {
                 id: "proj_1",
-                name: "High-Throughput Distributed Platform",
-                description: "Architected scalable cloud-native microservices with real-time observability",
+                name: "Key Technical Initiative",
+                description: "Architected scalable cloud-native workflows with observability",
                 bulletPoints: [
-                  `Reduced P99 API latency by 44% and scaled concurrent request handling using ${foundSkills.slice(0, 2).join(" and ")}.`,
+                  `Delivered measurable system improvements using ${foundSkills.slice(0, 2).join(" and ")} ([Insert Verified Latency or Scale Metric]).`,
                 ],
               },
             ],
-            estimatedAtsScore: Math.min(98, Math.max(88, (analysisResult?.overallScore || 78) + 12)),
+            estimatedAtsScore: Math.min(98, Math.max(70, (analysisResult?.overallScore || 75) + 6)),
           });
         }
       } catch (err: any) {
@@ -2079,11 +2432,12 @@ Original Resume Bullet Point:
 <untrusted_bullet_point>${safeBullet}</untrusted_bullet_point>
 
 Task:
-Transform and improve this bullet point by automatically injecting realistic, impressive, quantified metrics (e.g. %, $, team size, velocity improvements, hours saved, scale multipliers, users impacted) following Google's XYZ formula ("Accomplished [X] as measured by [Y], by doing [Z]").
+Transform and improve this bullet point using Google's XYZ formula ("Accomplished [X] as measured by [Y], by doing [Z]").
+NEVER fabricate synthetic dollar amounts, percentages, or user counts not implied by the bullet; instead use clear bracketed metric prompts like "[Insert Verified % / $ Metric]" where the user must plug in real data.
 
 Ensure:
 1. It begins with an elite, active power verb (e.g., Spearheaded, Engineered, Orchestrated, Accelerated, Championed, Automated).
-2. It incorporates credible, high-impact numerical metrics, percentages, or cost/time savings.
+2. It preserves truthful achievements and flags metric placeholders clearly where numbers are missing.
 3. It seamlessly weaves in relevant industry competencies from the target role.
 4. It is 100% ATS parseable (clean ASCII, standard punctuation, single sentence punchy style).
 
@@ -2091,14 +2445,14 @@ Return strictly a valid JSON object matching this schema:
 {
   "improvedBullet": "The primary, most impactful quantified bullet point replacement.",
   "variations": [
-    "Alternative quantified version emphasizing efficiency, automation, or cost reduction.",
-    "Alternative quantified version emphasizing scale, revenue, cross-functional leadership, or velocity."
+    "Alternative XYZ version emphasizing efficiency, automation, or cost reduction.",
+    "Alternative XYZ version emphasizing scale, delivery velocity, or cross-functional scope."
   ],
   "metricsAdded": [
-    "Metric 1 description (e.g. +38% deployment speed)",
-    "Metric 2 description (e.g. $140K annualized savings)"
+    "Metric prompt 1 (e.g. Verified % latency/throughput change)",
+    "Metric prompt 2 (e.g. Scope, squad size, or cost saved)"
   ],
-  "explanation": "1-2 sentence explanation of why these metrics maximize ATS ranking and hiring manager response."
+  "explanation": "1-2 sentence explanation of why this structure improves ATS ranking and recruiter readability."
 }
 `;
 
@@ -2120,17 +2474,17 @@ Return strictly a valid JSON object matching this schema:
           const lowerClean = cleaned.replace(/^(responsible for|worked on|helped with|assisted in|tasked with)\s+/i, "");
           const capClean = lowerClean.charAt(0).toLowerCase() + lowerClean.slice(1);
           return res.json({
-            improvedBullet: `Spearheaded ${capClean}, increasing operational throughput by 38% and reducing end-to-end processing latency by 45% across production workloads.`,
+            improvedBullet: `Spearheaded ${capClean}, delivering [Insert Verified % Throughput or Latency Improvement] across production workloads.`,
             variations: [
-              `Engineered and scaled ${capClean}, generating $140K in annualized efficiency savings while maintaining 99.95% SLA reliability.`,
-              `Orchestrated cross-functional delivery for ${capClean}, accelerating release velocity by 2.4x across a 6-person engineering squad.`,
+              `Engineered and scaled ${capClean}, generating [Insert Verified Cost/Time Savings] while meeting [Insert SLA Target].`,
+              `Orchestrated cross-functional delivery for ${capClean}, accelerating release velocity by [Insert Verified Multiplier] across [Insert Team Size].`,
             ],
             metricsAdded: [
-              "+38% throughput & -45% latency (XYZ Impact Formula)",
-              "$140K annualized savings & 99.95% SLA reliability",
+              "XYZ Metric Slot: Throughput % or Latency Reduction (e.g. ms)",
+              "XYZ Metric Slot: Verified Cost/Time Savings & Reliability Target",
             ],
             explanation:
-              "Replaced passive phrasing with an executive action verb ('Spearheaded') and anchored the task in concrete XYZ outcome metrics (throughput %, cost savings $, and SLA reliability) to maximize ATS parser scoring.",
+              "Replaced passive phrasing with an executive action verb ('Spearheaded') and structured the bullet in Google XYZ format so you can drop in your verified numbers.",
           });
         }
       } catch (err: any) {
@@ -2374,28 +2728,41 @@ ${safeChatResume}
                   patches: Array.isArray(parsed.patches)
                     ? parsed.patches
                         .slice(0, 4)
-                        .map((patch: any, i: number) => ({
-                          id: patch.id || `patch_${Date.now()}_${i}`,
-                          label: patch.label || "Apply AI Improvement",
-                          targetSection: ["title", "summary", "experience", "skills"].includes(
+                        .map((patch: any, i: number) => {
+                          const targetSection = ["title", "summary", "experience", "skills"].includes(
                             patch.targetSection
                           )
                             ? patch.targetSection
-                            : "summary",
-                          expIndex: typeof patch.expIndex === "number" ? patch.expIndex : 0,
-                          bulletIndex:
-                            typeof patch.bulletIndex === "number" ? patch.bulletIndex : undefined,
-                          beforeText: (patch.beforeText || "").trim(),
-                          afterText:
-                            (patch.afterText || "").trim() ||
-                            (Array.isArray(patch.skillsToAdd) && patch.skillsToAdd.length > 0
-                              ? `Adds: ${patch.skillsToAdd.join(", ")}`
-                              : ""),
-                          skillsToAdd: Array.isArray(patch.skillsToAdd)
-                            ? patch.skillsToAdd
-                            : undefined,
-                          estimatedPointsGain: Number(patch.estimatedPointsGain) || 4,
-                        }))
+                            : "summary";
+                          const category =
+                            targetSection === "skills"
+                              ? "keyword"
+                              : targetSection === "experience"
+                              ? "bullet"
+                              : targetSection === "title"
+                              ? "formatting"
+                              : "summary";
+                          return {
+                            id: patch.id || `patch_${Date.now()}_${i}`,
+                            label: patch.label || "Apply AI Improvement",
+                            targetSection,
+                            expIndex: typeof patch.expIndex === "number" ? patch.expIndex : 0,
+                            bulletIndex:
+                              typeof patch.bulletIndex === "number" ? patch.bulletIndex : undefined,
+                            beforeText: (patch.beforeText || "").trim(),
+                            afterText:
+                              (patch.afterText || "").trim() ||
+                              (Array.isArray(patch.skillsToAdd) && patch.skillsToAdd.length > 0
+                                ? `Adds: ${patch.skillsToAdd.join(", ")}`
+                                : ""),
+                            skillsToAdd: Array.isArray(patch.skillsToAdd)
+                              ? patch.skillsToAdd
+                              : undefined,
+                            estimatedPointsGain: Number(patch.estimatedPointsGain) || 4,
+                            confidence: "high" as const,
+                            category,
+                          };
+                        })
                         .filter(
                           (p: any) =>
                             Boolean(p.afterText) ||
@@ -2442,7 +2809,7 @@ ${safeChatResume}
           {
             id: "gap_metrics",
             title: "Unquantified Impact in Lead Experience Bullet",
-            whyItMatters: "Adding %, $, or latency numbers increases recruiter callback rate significantly.",
+            whyItMatters: "Adding verified %, $, or latency numbers increases recruiter callback rate significantly.",
             severity: "recommended" as const,
           },
           {
@@ -2462,27 +2829,33 @@ ${safeChatResume}
             afterText: `Adds: ${topMissing.slice(0, 3).join(", ")}`,
             skillsToAdd: topMissing.slice(0, 3),
             estimatedPointsGain: 6,
+            confidence: "high",
+            category: "keyword",
           },
           {
             id: `patch_summary_${Date.now()}`,
             label: "Elevate Executive Summary with Missing Terms",
             targetSection: "summary",
             beforeText: existingSummary,
-            afterText: `${existingSummary.replace(/\.$/, "")}. Proven impact driving ${topMissing.slice(0, 2).join(" & ")} initiatives with 35%+ throughput gains and 99.9% reliability.`,
+            afterText: `${existingSummary.replace(/\.$/, "")}. Specialized in ${topMissing.slice(0, 2).join(" & ")} for ${targetRole} delivery.`,
             estimatedPointsGain: 5,
+            confidence: "high",
+            category: "summary",
           },
         ];
 
         if (firstExp) {
           deterministicPatches.push({
             id: `patch_exp_${Date.now()}`,
-            label: `Quantify Bullet #1 at ${firstExp.company}`,
+            label: `Strengthen XYZ Framing at ${firstExp.company}`,
             targetSection: "experience",
             expIndex: 0,
             bulletIndex: 0,
             beforeText: firstBullet,
-            afterText: `Spearheaded ${firstBullet.replace(/^[•*-]\s*/, "").replace(/\.$/, "").toLowerCase()} integrating ${topMissing[0]}, accelerating delivery velocity by 38% and cutting operational latency by 42%.`,
+            afterText: `Spearheaded ${firstBullet.replace(/^[•*-]\s*/, "").replace(/\.$/, "").toLowerCase()} integrating ${topMissing[0]}, delivering [Insert Verified % Efficiency / Latency Improvement].`,
             estimatedPointsGain: 5,
+            confidence: "high",
+            category: "bullet",
           });
         }
 

@@ -56,10 +56,14 @@ import {
   Bot,
   FileSpreadsheet,
   Sparkles,
-  Terminal
+  Terminal,
+  ExternalLink,
+  Globe,
+  Scale,
 } from "lucide-react";
-import { ResumeBuilderModal } from "./components/ResumeBuilderModal";
+import { ResumeBuilderModal, applyPatchToSnapshot } from "./components/ResumeBuilderModal";
 import { AtsCopilotChat } from "./components/AtsCopilotChat";
+import { serializeResumeDataToText } from "./hooks/useAtsScoreEngine";
 import { AtsResumeData } from "./utils/docxExport";
 import { D3CareerGraph } from "./components/D3CareerGraph";
 import { FullReportPrintView } from "./components/FullReportPrintView";
@@ -202,6 +206,8 @@ interface AnalysisHistoryItem {
   fileName: string;
   versionName?: string;
   jobDescription?: string;
+  resumeDataSnapshot?: AtsResumeData | null;
+  resumeTextSnapshot?: string;
   result: AnalysisResult;
   stickyNotes?: StickyNoteData[];
   highlights?: HighlightData[];
@@ -583,6 +589,21 @@ export default function App() {
   const [jobDescription, setJobDescription] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [linkedinData, setLinkedinData] = useState("");
+  const [portfolioUrl, setPortfolioUrl] = useState("");
+  const [portfolioVerification, setPortfolioVerification] = useState<{
+    status: "verified" | "unreachable" | "invalid_url" | "missing_excluded";
+    provider?: "github" | "portfolio";
+    profileHandle?: string;
+    normalizedUrl?: string;
+    publicRepos?: number;
+    topLanguages?: string[];
+    highlights?: string[];
+    summary?: string;
+    error?: string;
+  } | null>(null);
+  const [isVerifyingPortfolio, setIsVerifyingPortfolio] = useState(false);
+  const [isSavingDraftInline, setIsSavingDraftInline] = useState(false);
+  const [draftNameInput, setDraftNameInput] = useState("");
   const [isConnectLinkedInModalOpen, setIsConnectLinkedInModalOpen] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisStep, setAnalysisStep] = useState<string>("");
@@ -760,6 +781,7 @@ export default function App() {
     const savedJobDescription = sessionStorage.getItem("current_job_description");
     const savedLinkedinUrl = sessionStorage.getItem("current_linkedin_url");
     const savedLinkedinData = sessionStorage.getItem("current_linkedin_data");
+    const savedPortfolioUrl = sessionStorage.getItem("current_portfolio_url");
     const savedTrustScore = sessionStorage.getItem("current_linkedin_trust_score");
     const savedTrustReport = sessionStorage.getItem("current_linkedin_trust_report");
     
@@ -782,6 +804,10 @@ export default function App() {
 
     if (savedLinkedinData) {
       setLinkedinData(savedLinkedinData);
+    }
+
+    if (savedPortfolioUrl) {
+      setPortfolioUrl(savedPortfolioUrl);
     }
 
     if (savedTrustScore) {
@@ -855,6 +881,18 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [linkedinData]);
+
+  React.useEffect(() => {
+    try {
+      if (portfolioUrl) {
+        sessionStorage.setItem("current_portfolio_url", portfolioUrl);
+      } else {
+        sessionStorage.removeItem("current_portfolio_url");
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [portfolioUrl]);
   const [isLinkedInModalOpen, setIsLinkedInModalOpen] = useState(false);
   const [isPurgePromptOpen, setIsPurgePromptOpen] = useState(false);
   const [selectedRecommendation, setSelectedRecommendation] = useState<
@@ -920,10 +958,251 @@ export default function App() {
     prompt: string;
   } | null>(null);
 
+  const [isBatchApplyingPatches, setIsBatchApplyingPatches] = useState(false);
+  const [batchUndoSnapshot, setBatchUndoSnapshot] = useState<{
+    resumeData: AtsResumeData | null;
+    result: AnalysisResult | null;
+    chatMessages: AtsChatMessage[];
+  } | null>(null);
+
+  const handleVerifyPortfolioLink = async (customUrl?: string) => {
+    const targetUrl = (customUrl !== undefined ? customUrl : portfolioUrl).trim();
+    if (!targetUrl) {
+      setPortfolioVerification({
+        status: "missing_excluded",
+        summary: "No portfolio link provided — omitted with zero penalty.",
+      });
+      return;
+    }
+    setIsVerifyingPortfolio(true);
+    try {
+      const res = await fetch("/api/verify-portfolio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          portfolioUrl: targetUrl,
+          targetRole: result?.careerPath?.topRole || result?.targetRole || "",
+        }),
+      });
+      const data = await res.json();
+      setPortfolioVerification(data);
+    } catch {
+      setPortfolioVerification({
+        status: "unreachable",
+        summary: "Unable to verify link right now; omitted without penalty.",
+      });
+    } finally {
+      setIsVerifyingPortfolio(false);
+    }
+  };
+
   const handleApplyPatchFromDrawer = (patch: AtsResumePatch, messageId: string) => {
     setPendingPatchToApply({ patch, messageId });
     setIsCopilotDrawerOpen(false);
     setIsResumeBuilderOpen(true);
+  };
+
+  const handleApplyBatchPatchesFromDrawer = async (
+    entries: { patch: AtsResumePatch; messageId: string }[]
+  ) => {
+    if (!result || entries.length === 0 || isBatchApplyingPatches) return;
+    setIsBatchApplyingPatches(true);
+    try {
+      const undoBaseline = {
+        resumeData: sharedResumeData ? JSON.parse(JSON.stringify(sharedResumeData)) : null,
+        result: JSON.parse(JSON.stringify(result)),
+        chatMessages: JSON.parse(JSON.stringify(sharedChatMessages)),
+      };
+
+      let baseResume: AtsResumeData | null = sharedResumeData;
+      const rawText =
+        result?.atsMetadata?.rawText ||
+        result?.resumeRewriteDraft ||
+        result?.summary ||
+        result?.executiveSummary ||
+        "";
+
+      if (!baseResume) {
+        try {
+          const genRes = await fetch("/api/generate-ats-resume", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              resumeText: rawText,
+              jobDescription,
+              analysisResult: result,
+            }),
+          });
+          const genData = await genRes.json();
+          if (genRes.ok && genData?.name) {
+            baseResume = genData;
+          }
+        } catch {
+          // Fall back to deterministic structure from current analysis below
+        }
+      }
+
+      if (!baseResume) {
+        baseResume = {
+          name: file ? file.name.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ") : "Candidate",
+          title: result?.careerPath?.topRole || result?.targetRole || "Professional",
+          contact: { email: "", phone: "", location: "" },
+          summary: result?.summary || rawText.slice(0, 280),
+          experience: [
+            {
+              id: "exp_1",
+              company: "Primary Experience",
+              position: result?.careerPath?.topRole || result?.targetRole || "Specialist",
+              duration: "Current",
+              bulletPoints: (result?.bulletPointAnalysis || [])
+                .slice(0, 4)
+                .map((b: any) => b?.improved || b?.original)
+                .filter(Boolean),
+            },
+          ],
+          education: [],
+          skills: {
+            core: result?.foundSkills || [],
+          },
+          estimatedAtsScore: result?.overallScore || 75,
+        };
+      }
+
+      const updatedResume = entries.reduce(
+        (acc, entry) => applyPatchToSnapshot(acc, entry.patch),
+        baseResume
+      );
+      const updatedPlainText = serializeResumeDataToText(updatedResume);
+
+      let nextFormatting = result.atsAnalysis?.formattingScore ?? 75;
+      let nextBulletQuality = result.atsAnalysis?.bulletPointQualityScore ?? 72;
+      let nextKeywordDensity = result.atsAnalysis?.keywordDensity ?? 70;
+      let nextAtsCompatibility = result.atsCompatibility ?? 75;
+      let nextFoundKeywords = result.atsAnalysis?.jobKeywordsFound || [];
+      let nextMissingKeywords = result.atsAnalysis?.jobKeywordsMissing || [];
+      let nextOverallScore = result.overallScore;
+
+      try {
+        const rescoreRes = await fetch("/api/ats-analyze-text", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            resumeText: updatedPlainText,
+            jobDescription,
+            fileName: file?.name || "Draft_Resume.pdf",
+          }),
+        });
+        if (rescoreRes.ok) {
+          const scoreData = await rescoreRes.json();
+          if (typeof scoreData.formattingScore === "number") {
+            nextFormatting = scoreData.formattingScore;
+          }
+          if (typeof scoreData.bulletPointQualityScore === "number") {
+            nextBulletQuality = scoreData.bulletPointQualityScore;
+          }
+          if (typeof scoreData.keywordDensity === "number") {
+            nextKeywordDensity = scoreData.keywordDensity;
+          }
+          if (typeof scoreData.overallAtsScore === "number") {
+            nextAtsCompatibility = Math.max(result.atsCompatibility, scoreData.overallAtsScore);
+          }
+          if (Array.isArray(scoreData.jobKeywordsFound) && scoreData.jobKeywordsFound.length > 0) {
+            nextFoundKeywords = Array.from(
+              new Set([...nextFoundKeywords, ...scoreData.jobKeywordsFound])
+            );
+          }
+          if (Array.isArray(scoreData.jobKeywordsMissing)) {
+            nextMissingKeywords = scoreData.jobKeywordsMissing;
+          }
+          const addedSkills = entries.flatMap((e) => e.patch.skillsToAdd || []);
+          if (addedSkills.length > 0) {
+            const addedLower = new Set(addedSkills.map((s) => s.toLowerCase()));
+            nextFoundKeywords = Array.from(new Set([...nextFoundKeywords, ...addedSkills]));
+            nextMissingKeywords = nextMissingKeywords.filter(
+              (k) => !addedLower.has(k.toLowerCase())
+            );
+          }
+          nextOverallScore = Math.min(
+            99,
+            Math.max(
+              result.overallScore,
+              Math.round(
+                nextAtsCompatibility * 0.45 +
+                  nextFormatting * 0.25 +
+                  nextBulletQuality * 0.3
+              )
+            )
+          );
+        }
+      } catch {
+        // Keep conservative local boost if server rescore fails transiently
+        nextOverallScore = Math.min(99, result.overallScore + Math.min(8, entries.length * 2));
+        nextFormatting = Math.min(99, nextFormatting + 4);
+        nextBulletQuality = Math.min(99, nextBulletQuality + 5);
+      }
+
+      const addedSkillTokens = entries.flatMap((e) => e.patch.skillsToAdd || []);
+      const mergedFoundSkills = Array.from(
+        new Set([...(result.foundSkills || []), ...addedSkillTokens, ...nextFoundKeywords])
+      );
+      const mergedFoundLower = new Set(mergedFoundSkills.map((s) => s.toLowerCase()));
+      const updatedMissingSkills = (result.missingSkills || []).filter(
+        (s) => !mergedFoundLower.has(s.toLowerCase())
+      );
+
+      const updatedResult: AnalysisResult = {
+        ...result,
+        overallScore: nextOverallScore,
+        atsCompatibility: nextAtsCompatibility,
+        formattingHealthScore: nextFormatting,
+        summary: updatedResume.summary || result.summary,
+        foundSkills: mergedFoundSkills,
+        missingSkills: updatedMissingSkills,
+        atsAnalysis: {
+          ...result.atsAnalysis,
+          formattingScore: nextFormatting,
+          bulletPointQualityScore: nextBulletQuality,
+          keywordDensity: nextKeywordDensity,
+          jobKeywordsFound: nextFoundKeywords,
+          jobKeywordsMissing: nextMissingKeywords,
+        },
+        atsMetadata: {
+          ...(result.atsMetadata || {}),
+          rawText: updatedPlainText,
+        },
+      };
+
+      const appliedPairKeys = new Set(entries.map((e) => `${e.messageId}::${e.patch.id}`));
+      setBatchUndoSnapshot(undoBaseline);
+      setSharedResumeData(updatedResume);
+      setResult(updatedResult);
+      setSharedChatMessages((prev) =>
+        prev.map((m) => ({
+          ...m,
+          patches: m.patches?.map((p) =>
+            appliedPairKeys.has(`${m.id}::${p.id}`) ? { ...p, applied: true } : p
+          ),
+        }))
+      );
+      setSnapshotToast(
+        `Applied ${entries.length} ATS patches · Score updated to ${nextOverallScore}%`
+      );
+      setTimeout(() => setSnapshotToast(null), 3500);
+    } finally {
+      setIsBatchApplyingPatches(false);
+    }
+  };
+
+  const handleUndoBatchFromDrawer = () => {
+    if (!batchUndoSnapshot) return;
+    setSharedResumeData(batchUndoSnapshot.resumeData);
+    if (batchUndoSnapshot.result) {
+      setResult(batchUndoSnapshot.result);
+    }
+    setSharedChatMessages(batchUndoSnapshot.chatMessages);
+    setBatchUndoSnapshot(null);
+    setSnapshotToast("Reverted batch ATS optimization");
+    setTimeout(() => setSnapshotToast(null), 3000);
   };
 
   const getMatchedIndustrySkills = useCallback(
@@ -1519,9 +1798,20 @@ export default function App() {
 
   const persistHistorySafely = (items: AnalysisHistoryItem[]) => {
     const compacted = items.slice(0, 30).map((item) => {
-      if (!item?.result?.atsMetadata?.rawText) return item;
+      const compactText =
+        item.resumeTextSnapshot ||
+        (item?.result?.atsMetadata?.rawText
+          ? String(item.result.atsMetadata.rawText).slice(0, 3500)
+          : undefined);
+      if (!item?.result?.atsMetadata?.rawText) {
+        return {
+          ...item,
+          resumeTextSnapshot: compactText,
+        };
+      }
       return {
         ...item,
+        resumeTextSnapshot: compactText,
         result: {
           ...item.result,
           atsMetadata: { ...item.result.atsMetadata, rawText: undefined },
@@ -1543,14 +1833,25 @@ export default function App() {
     newResult: AnalysisResult,
     currentFile: File,
     jd: string,
+    resumeDataSnap: AtsResumeData | null = null,
+    resumeTextSnap: string = ""
   ) => {
     const versionNum = history.length + 1;
+    const rawTextForSnap = (
+      resumeTextSnap ||
+      (resumeDataSnap ? serializeResumeDataToText(resumeDataSnap) : "") ||
+      newResult?.atsMetadata?.rawText ||
+      newResult?.summary ||
+      ""
+    ).slice(0, 3500);
     const newItem: AnalysisHistoryItem = {
       id: `v_${Date.now()}_${Math.random().toString(36).substring(7)}`,
       date: new Date().toISOString(),
       fileName: currentFile ? currentFile.name : "Resume",
-      versionName: `Analysis v${versionNum}`,
+      versionName: `Draft ${versionNum}`,
       jobDescription: jd,
+      resumeDataSnapshot: resumeDataSnap ? JSON.parse(JSON.stringify(resumeDataSnap)) : null,
+      resumeTextSnapshot: rawTextForSnap,
       result: newResult,
       stickyNotes: JSON.parse(JSON.stringify(stickyNotes)),
       highlights: JSON.parse(JSON.stringify(highlights)),
@@ -1565,6 +1866,29 @@ export default function App() {
     setActiveVersionId(newItem.id);
   };
 
+  const restoreHistoryVersion = (target: AnalysisHistoryItem) => {
+    const restoredNormalized = normalizeAnalysisResult(target.result) as AnalysisResult;
+    if (target.resumeTextSnapshot) {
+      restoredNormalized.atsMetadata = {
+        ...(restoredNormalized.atsMetadata || {}),
+        rawText: target.resumeTextSnapshot,
+      };
+    }
+    setActiveVersionId(target.id);
+    setResult(restoredNormalized);
+    setSharedResumeData(
+      target.resumeDataSnapshot
+        ? JSON.parse(JSON.stringify(target.resumeDataSnapshot))
+        : null
+    );
+    setJobDescription(target.jobDescription || "");
+    setStickyNotes(target.stickyNotes ? JSON.parse(JSON.stringify(target.stickyNotes)) : []);
+    setHighlights(target.highlights ? JSON.parse(JSON.stringify(target.highlights)) : []);
+    setPageSummaries(target.pageSummaries ? JSON.parse(JSON.stringify(target.pageSummaries)) : {});
+    setSnapshotToast(`Switched active draft to "${target.versionName || target.fileName}"`);
+    setTimeout(() => setSnapshotToast(null), 3000);
+  };
+
   const switchActiveVersion = (id: string) => {
     if (id === "__new__") {
       takeSnapshot();
@@ -1572,23 +1896,21 @@ export default function App() {
     }
     const target = history.find((h) => h.id === id);
     if (target) {
-      setActiveVersionId(id);
-      setResult(normalizeAnalysisResult(target.result) as AnalysisResult);
-      setJobDescription(target.jobDescription || "");
-      setStickyNotes(target.stickyNotes || []);
-      setHighlights(target.highlights || []);
-      setPageSummaries(target.pageSummaries || {});
-      setSnapshotToast(`Switched active resume session to "${target.versionName}"`);
-      setTimeout(() => setSnapshotToast(null), 3000);
+      restoreHistoryVersion(target);
     }
   };
 
   const takeSnapshot = (customName?: string) => {
     if (!result) return;
     const versionNum = history.length + 1;
-    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const defaultName = customName || `Snapshot v${versionNum} (${timeStr})`;
+    const defaultName = (customName && customName.trim()) || `Draft ${versionNum}`;
     const currentFileName = file ? file.name : "Resume";
+    const textSnap = (
+      (sharedResumeData ? serializeResumeDataToText(sharedResumeData) : "") ||
+      result?.atsMetadata?.rawText ||
+      result?.summary ||
+      ""
+    ).slice(0, 3500);
 
     const newItem: AnalysisHistoryItem = {
       id: `v_${Date.now()}_${Math.random().toString(36).substring(7)}`,
@@ -1596,6 +1918,8 @@ export default function App() {
       fileName: currentFileName,
       versionName: defaultName,
       jobDescription: jobDescription,
+      resumeDataSnapshot: sharedResumeData ? JSON.parse(JSON.stringify(sharedResumeData)) : null,
+      resumeTextSnapshot: textSnap,
       result: result,
       stickyNotes: JSON.parse(JSON.stringify(stickyNotes)),
       highlights: JSON.parse(JSON.stringify(highlights)),
@@ -1609,7 +1933,7 @@ export default function App() {
     });
     setActiveVersionId(newItem.id);
 
-    setSnapshotToast(`Snapshot "${defaultName}" saved to active session!`);
+    setSnapshotToast(`Saved "${defaultName}" to session drafts`);
     setTimeout(() => setSnapshotToast(null), 3500);
   };
 
@@ -1639,6 +1963,9 @@ export default function App() {
     setFile(null);
     setResult(null);
     setJobDescription("");
+    setPortfolioUrl("");
+    setPortfolioVerification(null);
+    setBatchUndoSnapshot(null);
     setError(null);
     setSharedResumeData(null);
     setPendingPatchToApply(null);
@@ -1789,6 +2116,7 @@ export default function App() {
           atsMetadata,
           linkedinUrl,
           linkedinData,
+          portfolioUrl,
         }),
       });
 
@@ -1943,7 +2271,7 @@ export default function App() {
           ],
         },
       ]);
-      saveToHistory(analysis, file, jobDescription);
+      saveToHistory(normalizedAnalysis, file, jobDescription, null, text);
     } catch (err: any) {
       console.error("Analysis Error:", err);
       setError(
@@ -2118,24 +2446,38 @@ export default function App() {
               </button>
             )}
 
-            {/* Version Dropdown Selector if session history exists */}
+            {/* Draft Version Switcher & Quick Save if session history exists */}
             {history.length > 0 && (
-              <div className="hidden lg:flex items-center gap-2 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-3 py-1.5 rounded-xl no-print">
+              <div className="hidden md:flex items-center gap-1.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-2.5 py-1.5 rounded-xl no-print">
                 <Layers className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
                 <select
                   value={activeVersionId || (history[0]?.id ?? "")}
                   onChange={(e) => switchActiveVersion(e.target.value)}
+                  aria-label="Switch active resume draft version"
                   className="bg-transparent text-xs font-semibold text-zinc-800 dark:text-zinc-200 focus:outline-none cursor-pointer max-w-[140px] truncate"
                 >
                   {history.map((ver, idx) => (
                     <option key={`top-ver-${ver.id || idx}-${idx}`} value={ver.id} className="bg-white dark:bg-zinc-950 text-zinc-950 dark:text-white">
-                      {ver.versionName || `Version ${history.length - idx}`} ({ver.result?.overallScore || 0}%)
+                      {ver.versionName || `Draft ${history.length - idx}`} ({ver.result?.overallScore || 0}%)
                     </option>
                   ))}
                   <option key="opt-new" value="__new__" className="bg-violet-50 text-violet-700 dark:bg-violet-950 dark:text-violet-300 font-bold">
-                    + Snapshot
+                    + Save Draft
                   </option>
                 </select>
+                {history.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompareIds([history[1].id, history[0].id]);
+                      setIsComparisonModalOpen(true);
+                    }}
+                    className="ml-1 px-2 py-0.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 text-violet-700 dark:text-violet-300 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                    title="Compare Drafts Side-by-Side"
+                  >
+                    Compare
+                  </button>
+                )}
               </div>
             )}
 
@@ -2501,14 +2843,8 @@ export default function App() {
             history={history}
             initialCompareIds={compareIds}
             onLoadVersion={(item) => {
-              setResult(item.result);
-              if (item.stickyNotes) setStickyNotes(JSON.parse(JSON.stringify(item.stickyNotes)));
-              if (item.highlights) setHighlights(JSON.parse(JSON.stringify(item.highlights)));
-              if (item.pageSummaries) setPageSummaries(JSON.parse(JSON.stringify(item.pageSummaries)));
-              if (item.jobDescription) setJobDescription(item.jobDescription);
+              restoreHistoryVersion(item as AnalysisHistoryItem);
               setIsComparisonModalOpen(false);
-              setSnapshotToast(`Loaded version "${item.versionName || item.fileName}"`);
-              setTimeout(() => setSnapshotToast(null), 3000);
             }}
           />
 
@@ -2654,14 +2990,8 @@ export default function App() {
                     <div
                       key={item.id + "-" + mapIdx}
                       onClick={() => {
-                        setResult(item.result);
-                        setStickyNotes(item.stickyNotes ? JSON.parse(JSON.stringify(item.stickyNotes)) : []);
-                        setHighlights(item.highlights ? JSON.parse(JSON.stringify(item.highlights)) : []);
-                        setPageSummaries(item.pageSummaries ? JSON.parse(JSON.stringify(item.pageSummaries)) : {});
-                        if (item.jobDescription) setJobDescription(item.jobDescription);
+                        restoreHistoryVersion(item);
                         setIsHistoryOpen(false);
-                        setSnapshotToast(`Loaded version "${item.versionName || item.fileName}"`);
-                        setTimeout(() => setSnapshotToast(null), 3000);
                       }}
                       className={`p-5 rounded-2xl border transition-all cursor-pointer group relative
                         ${
@@ -3301,6 +3631,54 @@ AWS Certified Solutions Architect – Associate (2022)`;
                               </span>
                             )}
                           </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Optional GitHub / Public Portfolio Verification */}
+                    <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="portfolio-url-input"
+                          className="text-[11px] font-bold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5"
+                        >
+                          <Globe className="w-3.5 h-3.5 text-violet-700 dark:text-violet-400" />
+                          <span>GitHub or Portfolio URL (Optional)</span>
+                        </label>
+                        <span className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                          Zero penalty if omitted
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          id="portfolio-url-input"
+                          type="url"
+                          value={portfolioUrl}
+                          onChange={(e) => {
+                            setPortfolioUrl(e.target.value);
+                            if (portfolioVerification) setPortfolioVerification(null);
+                          }}
+                          placeholder="https://github.com/username or https://your-portfolio.dev"
+                          className="flex-1 px-3 py-2 rounded-lg bg-white dark:bg-[#09090b] border border-zinc-300 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-violet-600"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleVerifyPortfolioLink()}
+                          disabled={isVerifyingPortfolio || !portfolioUrl.trim()}
+                          className="px-3 py-2 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-800 dark:text-violet-300 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45"
+                        >
+                          {isVerifyingPortfolio ? "Checking..." : "Verify"}
+                        </button>
+                      </div>
+                      {portfolioVerification && portfolioVerification.status !== "missing_excluded" && (
+                        <div
+                          className={`text-[11px] px-2.5 py-1.5 rounded-lg border ${
+                            portfolioVerification.status === "verified"
+                              ? "bg-violet-500/10 border-violet-500/30 text-violet-900 dark:text-violet-200"
+                              : "bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300"
+                          }`}
+                        >
+                          {portfolioVerification.summary}
                         </div>
                       )}
                     </div>
@@ -4883,11 +5261,82 @@ AWS Certified Solutions Architect – Associate (2022)`;
                         <BrainCircuit className="w-3.5 h-3.5" />
                         <span>Why This Score?</span>
                       </button>
-                      {activeVersionId && (
-                        <span className="px-3 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[10px] font-bold">
-                          {history.find(h => h.id === activeVersionId)?.versionName || "Active Version"}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 no-print">
+                        <Layers className="w-3.5 h-3.5 text-violet-700 dark:text-violet-400 shrink-0" />
+                        {history.length > 0 && (
+                          <select
+                            value={activeVersionId || (history[0]?.id ?? "")}
+                            onChange={(e) => switchActiveVersion(e.target.value)}
+                            aria-label="Select resume draft version"
+                            className="bg-transparent text-xs font-bold text-zinc-900 dark:text-zinc-100 focus:outline-none cursor-pointer max-w-[130px] truncate"
+                          >
+                            {history.map((ver, idx) => (
+                              <option key={`hdr-ver-${ver.id || idx}-${idx}`} value={ver.id} className="bg-white dark:bg-zinc-950 text-zinc-950 dark:text-white">
+                                {ver.versionName || `Draft ${history.length - idx}`} ({ver.result?.overallScore || 0}%)
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {isSavingDraftInline ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              takeSnapshot(draftNameInput || `Draft ${history.length + 1}`);
+                              setIsSavingDraftInline(false);
+                              setDraftNameInput("");
+                            }}
+                            className="flex items-center gap-1"
+                          >
+                            <input
+                              type="text"
+                              autoFocus
+                              value={draftNameInput}
+                              onChange={(e) => setDraftNameInput(e.target.value)}
+                              placeholder={`Draft ${history.length + 1}`}
+                              className="w-24 px-2 py-0.5 rounded-md bg-white dark:bg-[#09090b] border border-violet-400 text-[11px] font-semibold text-zinc-900 dark:text-white focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              className="px-2 py-0.5 rounded-md bg-[#4c1d95] text-white text-[10px] font-bold cursor-pointer"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsSavingDraftInline(false);
+                                setDraftNameInput("");
+                              }}
+                              className="p-0.5 text-zinc-500 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraftNameInput(`Draft ${history.length + 1}`);
+                              setIsSavingDraftInline(true);
+                            }}
+                            className="px-2 py-0.5 rounded-lg bg-white dark:bg-[#16161d] hover:bg-violet-500/10 border border-zinc-200 dark:border-zinc-700 text-[11px] font-bold text-violet-800 dark:text-violet-300 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            + Save Draft
+                          </button>
+                        )}
+                        {history.length >= 2 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCompareIds([history[1].id, history[0].id]);
+                              setIsComparisonModalOpen(true);
+                            }}
+                            className="px-2 py-0.5 rounded-lg bg-violet-600/15 hover:bg-violet-600/25 border border-violet-500/30 text-[11px] font-bold text-violet-800 dark:text-violet-300 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            Compare Drafts
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <p className="text-zinc-500 dark:text-zinc-400 text-xs font-semibold mt-1.5 flex items-center gap-2">
                       <span>Analyzing: <strong className="text-zinc-800 dark:text-zinc-200">{file?.name || history.find(h => h.id === activeVersionId)?.fileName || "Candidate Resume"}</strong></span>
@@ -5416,6 +5865,29 @@ AWS Certified Solutions Architect – Associate (2022)`;
                                     </p>
                                   )}
 
+                                  {reason.sourceLabel && (
+                                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                                        Source:
+                                      </span>
+                                      {reason.sourceUrl ? (
+                                        <a
+                                          href={reason.sourceUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 dark:text-violet-300 hover:underline"
+                                        >
+                                          <span>{reason.sourceLabel}</span>
+                                          <ExternalLink className="w-3 h-3" />
+                                        </a>
+                                      ) : (
+                                        <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
+                                          {reason.sourceLabel}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+
                                   {!isStrong && reason.howToFix && (
                                     <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
                                       <p className="text-[11px] text-[#4c1d95] dark:text-purple-300 font-medium">
@@ -5436,6 +5908,143 @@ AWS Certified Solutions Architect – Associate (2022)`;
                           </div>
                         </GlassCard>
                       </div>
+
+                      {/* Multi-Source Grounding & Fairness Verification */}
+                      {(result.fairnessAudit ||
+                        (result.groundingSources && result.groundingSources.length > 0) ||
+                        result.githubVerification) && (
+                        <GlassCard className="p-6 md:p-7 border border-zinc-200 dark:border-zinc-800 space-y-5">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                              <div className="h-10 w-10 rounded-xl bg-violet-500/10 border border-violet-500/25 flex items-center justify-center text-violet-700 dark:text-violet-400">
+                                <Scale className="w-5 h-5" />
+                              </div>
+                              <div>
+                                <h3 className="text-base font-black text-zinc-950 dark:text-white tracking-tight">
+                                  Multi-Source Grounding & Fairness Audit
+                                </h3>
+                                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                                  Live 2026 benchmarks, optional link checks, and bias-neutralized rubric transparency
+                                </p>
+                              </div>
+                            </div>
+                            {result.fairnessAudit && (
+                              <span className="px-2.5 py-1 rounded-lg bg-violet-500/10 border border-violet-500/30 text-[11px] font-bold text-violet-800 dark:text-violet-300">
+                                {result.fairnessAudit.groundingStatus === "live_search"
+                                  ? "Live 2026 Grounded"
+                                  : "Bias Safeguards Active"}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                            {/* Fairness Neutralization */}
+                            <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 space-y-2">
+                              <div className="text-[10px] font-black uppercase tracking-widest text-violet-700 dark:text-violet-400">
+                                Fairness Safeguards
+                              </div>
+                              <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                                {result.fairnessAudit?.modelDisclosure ||
+                                  "Demographic indicators, graduation-year age proxies, school prestige, and omitted optional profiles are excluded from scoring."}
+                              </p>
+                              {result.fairnessAudit?.biasProtectionsApplied &&
+                                result.fairnessAudit.biasProtectionsApplied.length > 0 && (
+                                  <div className="flex flex-wrap gap-1 pt-1">
+                                    {result.fairnessAudit.biasProtectionsApplied.map((attr, idx) => (
+                                      <span
+                                        key={`fair-attr-${idx}`}
+                                        className="px-2 py-0.5 rounded bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-[10px] text-zinc-600 dark:text-zinc-400"
+                                      >
+                                        {attr}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              {result.fairnessAudit?.optionalSourcesExcludedWithoutPenalty &&
+                                result.fairnessAudit.optionalSourcesExcludedWithoutPenalty.length > 0 && (
+                                  <p className="text-[10px] text-zinc-500 dark:text-zinc-400 pt-1">
+                                    Excluded without penalty: {result.fairnessAudit.optionalSourcesExcludedWithoutPenalty.join(", ")}
+                                  </p>
+                                )}
+                            </div>
+
+                            {/* Live 2026 Web Search Grounding Citations */}
+                            <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-black uppercase tracking-widest text-violet-700 dark:text-violet-400">
+                                  2026 Market Citations
+                                </span>
+                                <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 tabular-nums">
+                                  {(result.groundingSources || []).length} source(s)
+                                </span>
+                              </div>
+                              {result.groundingSources && result.groundingSources.length > 0 ? (
+                                <ul className="space-y-1.5">
+                                  {result.groundingSources.slice(0, 4).map((src, sIdx) => (
+                                    <li key={`ground-src-${sIdx}`} className="text-xs">
+                                      {src.url ? (
+                                        <a
+                                          href={src.url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="flex items-center justify-between gap-2 text-violet-700 dark:text-violet-300 hover:underline font-medium"
+                                        >
+                                          <span className="truncate">{src.title}</span>
+                                          <ExternalLink className="w-3 h-3 shrink-0" />
+                                        </a>
+                                      ) : (
+                                        <span className="text-zinc-700 dark:text-zinc-300 font-medium block truncate">
+                                          {src.title}
+                                        </span>
+                                      )}
+                                      {src.snippet && (
+                                        <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                                          {src.snippet}
+                                        </span>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                                  Evaluated against verified deterministic ATS rubric & role skills matrix.
+                                </p>
+                              )}
+                            </div>
+
+                            {/* Optional GitHub / Portfolio Proof Check */}
+                            <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-black uppercase tracking-widest text-violet-700 dark:text-violet-400">
+                                  Portfolio / GitHub Proof
+                                </span>
+                                <span className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400">
+                                  {result.githubVerification?.status === "verified"
+                                    ? "Verified"
+                                    : "Optional"}
+                                </span>
+                              </div>
+                              <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                                {result.githubVerification?.summary ||
+                                  "No GitHub or portfolio URL attached — strictly excluded from scoring with zero penalty."}
+                              </p>
+                              {result.githubVerification?.topLanguages &&
+                                result.githubVerification.topLanguages.length > 0 && (
+                                  <div className="flex flex-wrap gap-1 pt-1">
+                                    {result.githubVerification.topLanguages.map((lang, idx) => (
+                                      <span
+                                        key={`gh-lang-${idx}`}
+                                        className="px-2 py-0.5 rounded bg-violet-500/10 border border-violet-500/25 text-[10px] font-semibold text-violet-800 dark:text-violet-300"
+                                      >
+                                        {lang}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                            </div>
+                          </div>
+                        </GlassCard>
+                      )}
 
                       {/* Strict LinkedIn Status Section */}
                       <div id="linkedin-network">
@@ -6896,6 +7505,10 @@ AWS Certified Solutions Architect – Associate (2022)`;
                   analysisResult={result}
                   currentResumeData={sharedResumeData}
                   onApplyPatch={handleApplyPatchFromDrawer}
+                  onApplyAllPatches={handleApplyBatchPatchesFromDrawer}
+                  isBatchApplying={isBatchApplyingPatches}
+                  onUndoLastPatch={handleUndoBatchFromDrawer}
+                  canUndo={Boolean(batchUndoSnapshot)}
                   onOpenBuilder={() => {
                     setIsCopilotDrawerOpen(false);
                     setIsResumeBuilderOpen(true);

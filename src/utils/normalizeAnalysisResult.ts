@@ -138,6 +138,25 @@ export function normalizeAnalysisResult(raw: any): AnalysisResult {
     globalBenchmarking: typeof input.globalBenchmarking === "string" ? input.globalBenchmarking : undefined,
     recruiterSummary: typeof input.recruiterSummary === "string" ? input.recruiterSummary : undefined,
     targetRole: typeof input.targetRole === "string" ? input.targetRole : String(rawCareerPath.topRole || "Target Role"),
+    groundingSources: Array.isArray(input.groundingSources) ? input.groundingSources : [],
+    fairnessAudit:
+      input.fairnessAudit && typeof input.fairnessAudit === "object"
+        ? {
+            biasProtectionsApplied: safeStringArray(input.fairnessAudit.biasProtectionsApplied),
+            groundingStatus:
+              input.fairnessAudit.groundingStatus === "live_search"
+                ? "live_search"
+                : "deterministic_baseline",
+            optionalSourcesExcludedWithoutPenalty: safeStringArray(
+              input.fairnessAudit.optionalSourcesExcludedWithoutPenalty
+            ),
+            modelDisclosure: String(input.fairnessAudit.modelDisclosure || ""),
+          }
+        : undefined,
+    githubVerification:
+      input.githubVerification && typeof input.githubVerification === "object"
+        ? input.githubVerification
+        : undefined,
     futureIntelligence:
       input.futureIntelligence && typeof input.futureIntelligence === "object"
         ? {

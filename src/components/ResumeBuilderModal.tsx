@@ -66,6 +66,56 @@ interface ResumeBuilderModalProps {
   onClearPendingPatch?: () => void;
 }
 
+export const applyPatchToSnapshot = (
+  prev: AtsResumeData,
+  patch: AtsResumePatch
+): AtsResumeData => {
+  const next: AtsResumeData = JSON.parse(JSON.stringify(prev));
+  if (patch.targetSection === "title") {
+    next.title = patch.afterText;
+  } else if (patch.targetSection === "summary") {
+    next.summary = patch.afterText;
+  } else if (patch.targetSection === "skills") {
+    const existingCore = next.skills?.core || [];
+    const toAdd =
+      patch.skillsToAdd && patch.skillsToAdd.length > 0
+        ? patch.skillsToAdd
+        : patch.afterText
+            .replace(/^adds?:\s*/i, "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+    const merged = Array.from(new Set([...existingCore, ...toAdd]));
+    next.skills = { ...(next.skills || {}), core: merged };
+  } else if (patch.targetSection === "experience") {
+    if (!next.experience || next.experience.length === 0) {
+      next.experience = [
+        {
+          id: `exp_${Date.now()}`,
+          company: "Target Organization",
+          position: next.title || "Lead Engineer",
+          duration: "Present",
+          bulletPoints: [patch.afterText],
+        },
+      ];
+    } else {
+      const eIdx = Math.min(Math.max(0, patch.expIndex ?? 0), next.experience.length - 1);
+      const bullets = [...(next.experience[eIdx].bulletPoints || [])];
+      if (
+        typeof patch.bulletIndex === "number" &&
+        patch.bulletIndex >= 0 &&
+        patch.bulletIndex < bullets.length
+      ) {
+        bullets[patch.bulletIndex] = patch.afterText;
+      } else {
+        bullets.push(patch.afterText);
+      }
+      next.experience[eIdx] = { ...next.experience[eIdx], bulletPoints: bullets };
+    }
+  }
+  return next;
+};
+
 export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
   isOpen,
   onClose,
@@ -302,55 +352,7 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
 
     const snapshot: AtsResumeData = JSON.parse(JSON.stringify(resumeData));
     setUndoStack((prev) => [...prev.slice(-14), snapshot]);
-
-    setResumeData((prev) => {
-      if (!prev) return prev;
-      const next: AtsResumeData = JSON.parse(JSON.stringify(prev));
-
-      if (patch.targetSection === "title") {
-        next.title = patch.afterText;
-      } else if (patch.targetSection === "summary") {
-        next.summary = patch.afterText;
-      } else if (patch.targetSection === "skills") {
-        const existingCore = next.skills?.core || [];
-        const toAdd =
-          patch.skillsToAdd && patch.skillsToAdd.length > 0
-            ? patch.skillsToAdd
-            : patch.afterText
-                .replace(/^adds?:\s*/i, "")
-                .split(",")
-                .map((s) => s.trim())
-                .filter(Boolean);
-        const merged = Array.from(new Set([...existingCore, ...toAdd]));
-        next.skills = { ...(next.skills || {}), core: merged };
-      } else if (patch.targetSection === "experience") {
-        if (!next.experience || next.experience.length === 0) {
-          next.experience = [
-            {
-              id: `exp_${Date.now()}`,
-              company: "Target Organization",
-              position: next.title || "Lead Engineer",
-              duration: "Present",
-              bulletPoints: [patch.afterText],
-            },
-          ];
-        } else {
-          const eIdx = Math.min(Math.max(0, patch.expIndex ?? 0), next.experience.length - 1);
-          const bullets = [...(next.experience[eIdx].bulletPoints || [])];
-          if (
-            typeof patch.bulletIndex === "number" &&
-            patch.bulletIndex >= 0 &&
-            patch.bulletIndex < bullets.length
-          ) {
-            bullets[patch.bulletIndex] = patch.afterText;
-          } else {
-            bullets.push(patch.afterText);
-          }
-          next.experience[eIdx] = { ...next.experience[eIdx], bulletPoints: bullets };
-        }
-      }
-      return next;
-    });
+    setResumeData((prev) => (prev ? applyPatchToSnapshot(prev, patch) : prev));
 
     setChatMessages((prev) =>
       prev.map((m) =>
@@ -364,6 +366,31 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
     );
 
     triggerToast(`Applied: ${patch.label}`);
+  };
+
+  const handleApplyAllChatPatches = (
+    entries: { patch: AtsResumePatch; messageId: string }[]
+  ) => {
+    if (!resumeData || entries.length === 0) return;
+    const snapshot: AtsResumeData = JSON.parse(JSON.stringify(resumeData));
+    setUndoStack((prev) => [...prev.slice(-14), snapshot]);
+
+    setResumeData((prev) => {
+      if (!prev) return prev;
+      return entries.reduce((acc, entry) => applyPatchToSnapshot(acc, entry.patch), prev);
+    });
+
+    const appliedPairKeys = new Set(entries.map((e) => `${e.messageId}::${e.patch.id}`));
+    setChatMessages((prev) =>
+      prev.map((m) => ({
+        ...m,
+        patches: m.patches?.map((p) =>
+          appliedPairKeys.has(`${m.id}::${p.id}`) ? { ...p, applied: true } : p
+        ),
+      }))
+    );
+
+    triggerToast(`Applied ${entries.length} high-confidence fixes`);
   };
 
   const handleUndoLastPatch = () => {
@@ -726,6 +753,7 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
                 analysisResult={analysisResult}
                 currentResumeData={resumeData}
                 onApplyPatch={handleApplyChatPatch}
+                onApplyAllPatches={handleApplyAllChatPatches}
                 onUndoLastPatch={handleUndoLastPatch}
                 canUndo={undoStack.length > 0}
                 externalPromptRequest={externalPromptRequest}

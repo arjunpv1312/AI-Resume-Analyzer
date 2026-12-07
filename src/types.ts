@@ -14,6 +14,54 @@ export interface ScoreReasonItem {
   evidenceFromResume: string;
   detailedReason: string;
   howToFix: string;
+  sourceLabel?: string;
+  sourceUrl?: string;
+  sourceCategory?:
+    | "resume"
+    | "job_description"
+    | "market_search"
+    | "github"
+    | "portfolio"
+    | "linkedin"
+    | "ats_rules";
+}
+
+export interface GroundingSourceItem {
+  id: string;
+  title: string;
+  url?: string;
+  category:
+    | "market_search"
+    | "github"
+    | "portfolio"
+    | "job_description"
+    | "resume"
+    | "linkedin";
+  snippet?: string;
+  verifiedAt?: string;
+}
+
+export interface FairnessAuditInfo {
+  biasProtectionsApplied: string[];
+  groundingStatus: "live_search" | "deterministic_baseline";
+  optionalSourcesExcludedWithoutPenalty: string[];
+  modelDisclosure: string;
+}
+
+export interface GithubVerificationData {
+  provided: boolean;
+  url?: string;
+  profileType?: "github" | "portfolio";
+  handle?: string;
+  verified: boolean;
+  status: "verified" | "unreachable" | "missing_excluded" | "invalid_url";
+  publicReposCount?: number;
+  followersCount?: number;
+  topLanguages?: string[];
+  recentRepoNames?: string[];
+  portfolioHighlights?: string[];
+  matchedResumeSkills?: string[];
+  summary: string;
 }
 
 export interface ModelCalibrationConfig {
@@ -236,6 +284,9 @@ export interface AnalysisResult {
   globalBenchmarking?: string;
   recruiterSummary?: string;
   targetRole?: string;
+  groundingSources?: GroundingSourceItem[];
+  fairnessAudit?: FairnessAuditInfo;
+  githubVerification?: GithubVerificationData;
   futureIntelligence?: FutureIntelligenceData;
   atsMetadata?: {
     ocrUsed?: boolean;
@@ -269,6 +320,8 @@ export interface AtsResumePatch {
   skillsToAdd?: string[];
   estimatedPointsGain: number;
   applied?: boolean;
+  confidence?: "high" | "medium";
+  category?: "formatting" | "keyword" | "bullet" | "summary";
 }
 
 export interface AtsChatMessage {
