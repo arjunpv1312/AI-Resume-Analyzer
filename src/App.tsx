@@ -81,6 +81,7 @@ import { normalizeAnalysisResult } from "./utils/normalizeAnalysisResult";
 import { GlassCard, ScoringCircle } from "./components/ScorecardPrimitives";
 import { FutureIntelligenceTab } from "./components/FutureIntelligenceTab";
 import { EngineTraceDrawer } from "./components/EngineTraceDrawer";
+import { ResumeHealthGauge } from "./components/ResumeHealthGauge";
 import { exportAnalysisToExcel } from "./utils/excelExport";
 import {
   AnalysisResult,
@@ -5023,6 +5024,19 @@ AWS Certified Solutions Architect – Associate (2022)`;
                     </button>
                   </div>
                 </div>
+
+                {/* Prominent Resume Health Score Indicator (formattingScore + bulletPointQualityScore) */}
+                <ResumeHealthGauge
+                  result={result}
+                  onOpenBuilder={() => setIsResumeBuilderOpen(true)}
+                  onInspectReasons={() => {
+                    setActiveStudioTab("scorecard");
+                    setTimeout(() => {
+                      const el = document.getElementById("why-this-score-section");
+                      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }, 50);
+                  }}
+                />
 
                 {/* Simplified 5-Tab Studio Navigation */}
                 <div className="flex items-center justify-between gap-4 p-1.5 bg-zinc-100/90 dark:bg-zinc-900/90 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 overflow-x-auto no-print">
