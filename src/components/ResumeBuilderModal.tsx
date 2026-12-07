@@ -214,14 +214,36 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
   } | null>(null);
 
   const printPreviewRef = useRef<HTMLDivElement>(null);
+  const pdfBlobUrlRef = useRef<string | null>(null);
+  const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handlePdfPrint = useReactToPrint({
     contentRef: printPreviewRef,
   });
 
   const triggerToast = (msg: string) => {
     setAppliedNotification(msg);
-    setTimeout(() => setAppliedNotification(null), 3200);
+    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+    toastTimeoutRef.current = setTimeout(() => setAppliedNotification(null), 3200);
   };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+      if (pdfBlobUrlRef.current) {
+        URL.revokeObjectURL(pdfBlobUrlRef.current);
+        pdfBlobUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   // Real-time PDF Blob generation whenever resumeData or templateStyle changes
   useEffect(() => {
@@ -231,13 +253,16 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
       try {
         setIsGeneratingPdf(true);
         const blob = await generateAtsResumePdfBlob(resumeData, templateStyle);
+        const url = URL.createObjectURL(blob);
         if (isMounted) {
           setVectorRenderError(false);
-          const url = URL.createObjectURL(blob);
           setPdfBlobUrl((prev) => {
             if (prev) URL.revokeObjectURL(prev);
+            pdfBlobUrlRef.current = url;
             return url;
           });
+        } else {
+          URL.revokeObjectURL(url);
         }
       } catch (err) {
         console.warn("Real-time PDF compilation error:", err);
@@ -525,7 +550,12 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-2 sm:p-5 overflow-hidden">
-      <div className="bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-[1440px] h-[94vh] flex flex-col shadow-2xl overflow-hidden text-zinc-950 dark:text-zinc-100">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="ATS Resume Studio and Gap Copilot"
+        className="bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-[1440px] h-[94vh] flex flex-col shadow-2xl overflow-hidden text-zinc-950 dark:text-zinc-100"
+      >
         {/* Top Live ATS Telemetry & Action Bar */}
         <div className="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] flex flex-wrap items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">

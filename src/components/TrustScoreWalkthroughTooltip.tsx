@@ -49,7 +49,9 @@ export const TrustScoreWalkthroughTooltip: React.FC<
       return;
     }
 
+    let isMounted = true;
     const updatePosition = () => {
+      if (!isMounted) return;
       const targetEl =
         document.getElementById("share-my-trust-score-btn") ||
         document.getElementById("share-trust-score-linkedin-btn") ||
@@ -59,22 +61,36 @@ export const TrustScoreWalkthroughTooltip: React.FC<
       if (targetEl) {
         targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
         const rect = targetEl.getBoundingClientRect();
-        setButtonRect(rect);
+        if (isMounted) setButtonRect(rect);
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        try {
+          localStorage.setItem("has_seen_trust_score_walkthrough", "true");
+        } catch {
+          // ignore
+        }
+        onClose();
       }
     };
 
     updatePosition();
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition);
+    window.addEventListener("keydown", onKeyDown);
 
     const timer = setTimeout(updatePosition, 250);
 
     return () => {
+      isMounted = false;
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition);
+      window.removeEventListener("keydown", onKeyDown);
       clearTimeout(timer);
     };
-  }, [isOpen]);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -122,6 +138,9 @@ export const TrustScoreWalkthroughTooltip: React.FC<
       {/* Executive Tour Card */}
       <div
         key="trust-walkthrough-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Verified Credibility Walkthrough"
         onClick={(e) => e.stopPropagation()}
         className="relative max-w-lg w-full bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 sm:p-7 shadow-2xl text-zinc-950 dark:text-white z-[135] overflow-hidden"
       >

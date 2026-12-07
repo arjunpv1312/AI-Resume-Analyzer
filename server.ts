@@ -22,25 +22,33 @@ import {
 } from "./server/atsEngine";
 
 // Universal Secret Redaction Helper: Prevents any API keys, credentials, or tokens from ever leaking
-function redactSecrets(input: any): any {
+function redactSecrets(input: any, seen = new WeakSet<object>(), depth = 0): any {
+  if (depth > 20) return "[TRUNCATED]";
   if (typeof input === "string") {
     return input
-      .replace(/AIza[0-9A-Za-z_\-]{35}/g, "[REDACTED_API_KEY]")
+      .replace(/AIza[0-9A-Za-z_\-]{20,}/g, "[REDACTED_API_KEY]")
+      .replace(/\b(?:sk|pk)_(?:live|test)_[0-9A-Za-z]{16,}/g, "[REDACTED_KEY]")
+      .replace(/\bsk-[0-9A-Za-z_\-]{20,}/g, "[REDACTED_KEY]")
+      .replace(/\b(?:ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z]{20,}/g, "[REDACTED_TOKEN]")
+      .replace(/\bgithub_pat_[0-9A-Za-z_]{20,}/g, "[REDACTED_TOKEN]")
+      .replace(/\bxox[baprs]-[0-9A-Za-z\-]{10,}/g, "[REDACTED_TOKEN]")
       .replace(/key=[a-zA-Z0-9_\-]+/gi, "key=[REDACTED]")
       .replace(/apiKey=[a-zA-Z0-9_\-]+/gi, "apiKey=[REDACTED]")
       .replace(/x-goog-api-key:[^\n\r,]+/gi, "x-goog-api-key: [REDACTED]")
       .replace(/bearer\s+[a-zA-Z0-9_\-\.]+/gi, "bearer [REDACTED]");
   }
-  if (Array.isArray(input)) {
-    return input.map(redactSecrets);
-  }
   if (input !== null && typeof input === "object") {
+    if (seen.has(input)) return "[CIRCULAR]";
+    seen.add(input);
+    if (Array.isArray(input)) {
+      return input.map((item) => redactSecrets(item, seen, depth + 1));
+    }
     const copy: Record<string, any> = {};
     for (const [k, v] of Object.entries(input)) {
-      if (/key|secret|token|credential/i.test(k) && typeof v === "string" && v.length > 20) {
+      if (/key|secret|token|credential|password/i.test(k) && typeof v === "string" && v.length > 12) {
         copy[k] = "[REDACTED]";
       } else {
-        copy[k] = redactSecrets(v);
+        copy[k] = redactSecrets(v, seen, depth + 1);
       }
     }
     return copy;
@@ -125,6 +133,15 @@ async function startServer() {
 
     app.use("/api/", (req, res, next) => {
       return limiter(req, res, () => {
+        if (
+          req.method !== "GET" &&
+          req.method !== "HEAD" &&
+          req.is("application/json") &&
+          req.body !== undefined &&
+          (req.body === null || typeof req.body !== "object" || Array.isArray(req.body))
+        ) {
+          return res.status(400).json({ error: "Request body must be a JSON object." });
+        }
         if (
           hasDangerousObjectStructure(req.body) ||
           hasDangerousObjectStructure(req.query)
@@ -267,47 +284,75 @@ async function startServer() {
       }
     }
 
-    // Magic-byte verification for uploaded files
+    function isMimeConsistentWithExt(mimetype: string, ext: string): boolean {
+      const mime = String(mimetype || "").toLowerCase();
+      if (!ext) return ALLOWED_UPLOAD_MIMES.has(mime);
+      if (!ALLOWED_UPLOAD_EXTS.has(ext)) return false;
+      if (mime === "application/octet-stream" || mime === "") return true;
+      if (ext === ".pdf") return mime === "application/pdf";
+      if (ext === ".docx") {
+        return (
+          mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+          mime === "application/zip"
+        );
+      }
+      if (ext === ".txt" || ext === ".md") {
+        return mime === "text/plain" || mime === "text/markdown";
+      }
+      if (ext === ".png") return mime === "image/png";
+      if (ext === ".jpg" || ext === ".jpeg") return mime === "image/jpeg";
+      if (ext === ".webp") return mime === "image/webp";
+      if (ext === ".bmp") return mime === "image/bmp";
+      if (ext === ".tiff" || ext === ".tif") return mime === "image/tiff";
+      return false;
+    }
+
+    // Magic-byte verification for uploaded files (requires consistent extension + signature)
     function validateFileMagicBytes(buffer: Buffer, mimetype: string, originalname: string): boolean {
       if (!buffer || buffer.length === 0) return false;
       const ext = path.extname(originalname || "").toLowerCase();
+      if (!isMimeConsistentWithExt(mimetype, ext)) return false;
       const head = buffer.subarray(0, 12);
 
-      if (mimetype === "application/pdf" || ext === ".pdf") {
+      if (ext === ".pdf" || (!ext && mimetype === "application/pdf")) {
         return head.subarray(0, 5).toString("ascii") === "%PDF-";
       }
       if (
-        mimetype === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-        ext === ".docx"
+        ext === ".docx" ||
+        (!ext && mimetype === "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
       ) {
         return head[0] === 0x50 && head[1] === 0x4b && (head[2] === 0x03 || head[2] === 0x05);
       }
-      if (mimetype === "image/png" || ext === ".png") {
+      if (ext === ".png" || (!ext && mimetype === "image/png")) {
         return head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
       }
-      if (mimetype === "image/jpeg" || ext === ".jpg" || ext === ".jpeg") {
+      if (ext === ".jpg" || ext === ".jpeg" || (!ext && mimetype === "image/jpeg")) {
         return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
       }
-      if (mimetype === "image/webp" || ext === ".webp") {
+      if (ext === ".webp" || (!ext && mimetype === "image/webp")) {
         return head.subarray(0, 4).toString("ascii") === "RIFF" && head.subarray(8, 12).toString("ascii") === "WEBP";
       }
-      if (mimetype === "image/bmp" || ext === ".bmp") {
+      if (ext === ".bmp" || (!ext && mimetype === "image/bmp")) {
         return head[0] === 0x42 && head[1] === 0x4d;
       }
-      if (mimetype === "image/tiff" || ext === ".tiff" || ext === ".tif") {
+      if (ext === ".tiff" || ext === ".tif" || (!ext && mimetype === "image/tiff")) {
         return (
           (head[0] === 0x49 && head[1] === 0x49 && head[2] === 0x2a && head[3] === 0x00) ||
           (head[0] === 0x4d && head[1] === 0x4d && head[2] === 0x00 && head[3] === 0x2a)
         );
       }
-      if (mimetype === "text/plain" || mimetype === "text/markdown" || ext === ".txt" || ext === ".md") {
-        // Reject executable headers and null-byte binary payloads
+      if (ext === ".txt" || ext === ".md" || (!ext && (mimetype === "text/plain" || mimetype === "text/markdown"))) {
+        // Reject executable headers, null bytes across buffer, and HTML/SVG active-script polyglots
         const isPeOrElf =
           (head[0] === 0x4d && head[1] === 0x5a) ||
           (head[0] === 0x7f && head[1] === 0x45 && head[2] === 0x4c && head[3] === 0x46);
         if (isPeOrElf) return false;
-        const sample = buffer.subarray(0, Math.min(buffer.length, 4096));
-        return !sample.includes(0x00);
+        if (buffer.includes(0x00)) return false;
+        const headText = buffer.subarray(0, Math.min(buffer.length, 1024)).toString("utf8").trimStart().toLowerCase();
+        if (/^(?:<!doctype\s+html|<html\b|<script\b|<svg\b)/i.test(headText)) {
+          return false;
+        }
+        return true;
       }
       return false;
     }
@@ -401,10 +446,10 @@ async function startServer() {
       limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 12 },
       fileFilter: (_req, file, cb) => {
         const ext = path.extname(file.originalname || "").toLowerCase();
-        if (ALLOWED_UPLOAD_MIMES.has(file.mimetype) || ALLOWED_UPLOAD_EXTS.has(ext)) {
+        if (isMimeConsistentWithExt(file.mimetype, ext)) {
           cb(null, true);
         } else {
-          cb(new Error("Unsupported file format. Please upload PDF, DOCX, TXT, MD, or standard image formats."));
+          cb(new Error("Unsupported or mismatched file format. Please upload PDF, DOCX, TXT, MD, or standard image formats."));
         }
       },
     });
@@ -748,10 +793,12 @@ async function startServer() {
           const [userRes, reposRes] = await Promise.all([
             fetch(`https://api.github.com/users/${encodeURIComponent(parsed.githubHandle)}`, {
               headers: ghHeaders,
+              redirect: "error",
               signal: AbortSignal.timeout(4500),
             }),
             fetch(`https://api.github.com/users/${encodeURIComponent(parsed.githubHandle)}/repos?sort=updated&per_page=8`, {
               headers: ghHeaders,
+              redirect: "error",
               signal: AbortSignal.timeout(4500),
             }),
           ]);
@@ -1140,6 +1187,7 @@ async function startServer() {
                 Authorization: `Bearer ${token}`,
                 Accept: "application/json",
               },
+              redirect: "error",
               signal: AbortSignal.timeout(6000),
             });
 
@@ -1608,7 +1656,7 @@ async function startServer() {
     // Dynamic Embeddable 'Verified Trust' SVG Badge Endpoint (XML-escaped + Obsidian Violet palette)
     app.get("/api/linkedin/trust-badge.svg", (req, res) => {
       const rawScore = Number(req.query.score ?? 88);
-      const score = Number.isNaN(rawScore)
+      const score = !Number.isFinite(rawScore)
         ? 88
         : Math.min(100, Math.max(0, Math.round(rawScore)));
       const rawStyle = String(req.query.style || "executive").toLowerCase();
@@ -1675,7 +1723,7 @@ async function startServer() {
       });
     });
 
-    app.post("/api/model/retrain", async (req, res) => {
+    app.post("/api/model/retrain", aiLimiter, async (req, res) => {
       try {
         const {
           strictness,
@@ -1690,35 +1738,51 @@ async function startServer() {
           linkedinData,
         } = req.body || {};
 
-        const mergedFocus = [customPromptFocus, userFeedbackReason]
+        const safeFocusRaw = [
+          typeof customPromptFocus === "string" ? customPromptFocus : "",
+          typeof userFeedbackReason === "string" ? userFeedbackReason : "",
+        ]
           .filter(Boolean)
           .join(" | ")
-          .trim();
+          .trim()
+          .slice(0, 300);
 
         const updatedCalibration = updateModelCalibration({
-          ...(strictness ? { strictness } : {}),
-          ...(weights ? { weights } : {}),
-          ...(mergedFocus !== undefined ? { customPromptFocus: mergedFocus } : {}),
+          ...(typeof strictness === "string" ? { strictness } : {}),
+          ...(weights && typeof weights === "object" && !Array.isArray(weights) ? { weights } : {}),
+          ...(customPromptFocus !== undefined || userFeedbackReason !== undefined
+            ? { customPromptFocus: safeFocusRaw }
+            : {}),
         });
 
         let updatedAnalysis = null;
         if (resumeText && typeof resumeText === "string" && resumeText.trim().length > 10) {
+          const safeText = resumeText.slice(0, 120_000);
+          const safeJd = typeof jobDescription === "string" ? jobDescription.slice(0, 30_000) : "";
+          const safePages =
+            typeof pageCount === "number" && Number.isFinite(pageCount)
+              ? Math.min(25, Math.max(1, Math.round(pageCount)))
+              : 1;
+          const safeFileName =
+            typeof atsMetadata?.fileName === "string"
+              ? atsMetadata.fileName.slice(0, 120)
+              : "Candidate_Resume.pdf";
           const freshSim = runAtsSimulation(
-            resumeText,
-            pageCount || 1,
-            jobDescription,
-            atsMetadata?.fileName || "Candidate_Resume.pdf",
+            safeText,
+            safePages,
+            safeJd,
+            safeFileName,
             Boolean(atsMetadata?.ocrUsed),
             Boolean(atsMetadata?.isScannedPdf),
             updatedCalibration
           );
           updatedAnalysis = generateDeepDeterministicAnalysis(
-            resumeText,
-            jobDescription || "",
-            pageCount || 1,
+            safeText,
+            safeJd,
+            safePages,
             freshSim,
-            linkedinUrl,
-            linkedinData
+            typeof linkedinUrl === "string" ? linkedinUrl.slice(0, 200) : "",
+            typeof linkedinData === "string" ? linkedinData.slice(0, 4000) : ""
           );
         }
 
@@ -1772,22 +1836,28 @@ async function startServer() {
 
     app.post("/api/generate-analysis", aiLimiter, async (req, res) => {
       try {
-        const {
-          text,
-          jobDescription,
-          pageCount = 1,
-          atsMetadata,
-          linkedinUrl,
-          linkedinData,
-          portfolioUrl,
-          calibrationOverride,
-        } = req.body;
+        const rawBody = req.body || {};
+        const text = rawBody.text;
+        const jobDescription = typeof rawBody.jobDescription === "string" ? rawBody.jobDescription.slice(0, 30_000) : "";
+        const pageCount =
+          typeof rawBody.pageCount === "number" && Number.isFinite(rawBody.pageCount)
+            ? Math.min(25, Math.max(1, Math.round(rawBody.pageCount)))
+            : 1;
+        const atsMetadata =
+          rawBody.atsMetadata && typeof rawBody.atsMetadata === "object" && !Array.isArray(rawBody.atsMetadata)
+            ? rawBody.atsMetadata
+            : {};
+        const linkedinUrl = typeof rawBody.linkedinUrl === "string" ? rawBody.linkedinUrl.slice(0, 240) : "";
+        const linkedinData = typeof rawBody.linkedinData === "string" ? rawBody.linkedinData.slice(0, 6000) : "";
+        const portfolioUrl = typeof rawBody.portfolioUrl === "string" ? rawBody.portfolioUrl.slice(0, 300) : "";
+        const calibrationOverride = rawBody.calibrationOverride;
 
         if (!text || typeof text !== "string" || text.trim().length < 10) {
           return res.status(400).json({ error: "Valid resume text is required for analysis." });
         }
+        const boundedResumeText = text.slice(0, 150_000);
 
-        if (calibrationOverride) {
+        if (calibrationOverride && typeof calibrationOverride === "object" && !Array.isArray(calibrationOverride)) {
           updateModelCalibration(calibrationOverride);
         }
 
@@ -1795,10 +1865,10 @@ async function startServer() {
 
         // Always run the calibrated Neural-Heuristic ATS & Deep Reasoning simulation first
         const freshSim = runAtsSimulation(
-          text,
-          pageCount || 1,
+          boundedResumeText,
+          pageCount,
           jobDescription,
-          atsMetadata?.fileName || "Candidate_Resume.pdf",
+          typeof atsMetadata?.fileName === "string" ? atsMetadata.fileName.slice(0, 120) : "Candidate_Resume.pdf",
           Boolean(atsMetadata?.ocrUsed),
           Boolean(atsMetadata?.isScannedPdf),
           activeCalibration
@@ -2363,17 +2433,20 @@ Return strictly a valid JSON object matching this schema:
     // Real-Time ATS Analyzer Engine Endpoint
     app.post("/api/ats-analyze-text", (req, res) => {
       try {
-        const { resumeText, jobDescription, fileName } = req.body;
-        if (!resumeText || typeof resumeText !== "string") {
+        const { resumeText, jobDescription, fileName } = req.body || {};
+        if (!resumeText || typeof resumeText !== "string" || !resumeText.trim()) {
           return res.status(400).json({ error: "resumeText is required" });
         }
-        const words = resumeText.split(/\s+/).length;
-        const pageCount = Math.max(1, Math.ceil(words / 450));
+        const boundedText = resumeText.slice(0, 150_000);
+        const safeJd = typeof jobDescription === "string" ? jobDescription.slice(0, 30_000) : "";
+        const safeFile = typeof fileName === "string" && fileName.trim() ? fileName.slice(0, 120) : "Candidate_Resume_ATS.pdf";
+        const words = boundedText.split(/\s+/).length;
+        const pageCount = Math.min(25, Math.max(1, Math.ceil(words / 450)));
         const results = runAtsSimulation(
-          resumeText,
+          boundedText,
           pageCount,
-          jobDescription,
-          fileName || "Candidate_Resume_ATS.pdf",
+          safeJd,
+          safeFile,
           false,
           false
         );
@@ -2511,16 +2584,23 @@ Return strictly a valid JSON object matching this schema:
           return res.status(400).json({ error: "message is required" });
         }
 
-        const missingKeywords: string[] =
-          analysisResult?.atsAnalysis?.jobKeywordsMissing || [];
-        const foundKeywords: string[] =
-          analysisResult?.atsAnalysis?.jobKeywordsFound || analysisResult?.foundSkills || [];
-        const overallScore = analysisResult?.overallScore ?? currentResumeData?.estimatedAtsScore ?? 75;
-        const targetRole =
+        const rawMissing = analysisResult?.atsAnalysis?.jobKeywordsMissing;
+        const missingKeywords: string[] = Array.isArray(rawMissing)
+          ? rawMissing.filter((k: unknown): k is string => typeof k === "string").slice(0, 30)
+          : [];
+        const rawFound = analysisResult?.atsAnalysis?.jobKeywordsFound || analysisResult?.foundSkills;
+        const foundKeywords: string[] = Array.isArray(rawFound)
+          ? rawFound.filter((k: unknown): k is string => typeof k === "string").slice(0, 30)
+          : [];
+        const rawScore = Number(analysisResult?.overallScore ?? currentResumeData?.estimatedAtsScore ?? 75);
+        const overallScore = Number.isFinite(rawScore) ? Math.min(100, Math.max(0, Math.round(rawScore))) : 75;
+        const targetRole = sanitizePromptInput(
           analysisResult?.careerPath?.topRole ||
-          analysisResult?.targetRole ||
-          currentResumeData?.title ||
-          "Target Role";
+            analysisResult?.targetRole ||
+            currentResumeData?.title ||
+            "Target Role",
+          120
+        );
 
         // Determine optimal Gemini model + thinkingLevel
         const lowerMsg = message.toLowerCase();
@@ -2937,6 +3017,11 @@ ${safeChatResume}
       return res.status(500).json({
         error: "An unexpected internal error occurred.",
       });
+    });
+
+    // Return JSON 404 for unknown /api/* paths instead of falling through to SPA HTML
+    app.all("/api/*", (_req, res) => {
+      return res.status(404).json({ error: "API endpoint not found." });
     });
 
     // Vite middleware for development

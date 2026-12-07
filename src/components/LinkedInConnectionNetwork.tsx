@@ -19,6 +19,7 @@ import {
   UserCheck,
   TrendingUp,
 } from "lucide-react";
+import { toSafeExternalHref } from "../utils/safeUrl";
 
 export type CircleCategory =
   | "faang"
@@ -1206,21 +1207,20 @@ export const LinkedInConnectionNetwork: React.FC<LinkedInConnectionNetworkProps>
                   </span>
                 </button>
 
-                {linkedinUrl && (
-                  <a
-                    href={
-                      linkedinUrl.startsWith("http")
-                        ? linkedinUrl
-                        : `https://${linkedinUrl}`
-                    }
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-2 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <span>Open in LinkedIn</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
+                {(() => {
+                  const safeHref = toSafeExternalHref(linkedinUrl);
+                  return safeHref ? (
+                    <a
+                      href={safeHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full py-2 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span>Open in LinkedIn</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ) : null;
+                })()}
               </div>
           </div>
         )}

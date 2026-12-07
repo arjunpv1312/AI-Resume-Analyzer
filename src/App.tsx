@@ -87,6 +87,7 @@ import { FutureIntelligenceTab } from "./components/FutureIntelligenceTab";
 import { EngineTraceDrawer } from "./components/EngineTraceDrawer";
 import { ResumeHealthGauge } from "./components/ResumeHealthGauge";
 import { exportAnalysisToExcel } from "./utils/excelExport";
+import { toSafeExternalHref } from "./utils/safeUrl";
 import {
   AnalysisResult,
   AtsChatMessage,
@@ -628,6 +629,21 @@ export default function App() {
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [pendingNoteClear, setPendingNoteClear] = useState<"page" | "all" | null>(null);
 
+  const isMountedRef = useRef(true);
+  const analyzeAbortRef = useRef<AbortController | null>(null);
+  const analyzeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const purgeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      analyzeAbortRef.current?.abort();
+      if (analyzeTimerRef.current) clearInterval(analyzeTimerRef.current);
+      if (purgeTimeoutRef.current) clearTimeout(purgeTimeoutRef.current);
+    };
+  }, []);
+
   // Floating Missing Keyword Placement Helper
   const [selectedMissingKeyword, setSelectedMissingKeyword] = useState<string | null>(null);
   const [keywordHelperAnchor, setKeywordHelperAnchor] = useState<{ top: number; left: number } | null>(null);
@@ -895,6 +911,17 @@ export default function App() {
   }, [portfolioUrl]);
   const [isLinkedInModalOpen, setIsLinkedInModalOpen] = useState(false);
   const [isPurgePromptOpen, setIsPurgePromptOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isPurgePromptOpen && !isGuideOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (isPurgePromptOpen) setIsPurgePromptOpen(false);
+      if (isGuideOpen) setIsGuideOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isPurgePromptOpen, isGuideOpen]);
   const [selectedRecommendation, setSelectedRecommendation] = useState<
     string | null
   >(null);
@@ -1959,6 +1986,15 @@ export default function App() {
   };
 
   const purgeSession = () => {
+    // Abort any in-flight analysis before clearing state so it cannot repopulate purged fields
+    analyzeAbortRef.current?.abort();
+    analyzeAbortRef.current = null;
+    if (analyzeTimerRef.current) {
+      clearInterval(analyzeTimerRef.current);
+      analyzeTimerRef.current = null;
+    }
+    setIsAnalyzing(false);
+
     // Explicitly unsetting all sensitive variables for garbage collection
     setFile(null);
     setResult(null);
@@ -1980,7 +2016,10 @@ export default function App() {
       } catch (e) {}
     }
 
-    setTimeout(() => setIsSessionPurged(false), 3000);
+    if (purgeTimeoutRef.current) clearTimeout(purgeTimeoutRef.current);
+    purgeTimeoutRef.current = setTimeout(() => {
+      if (isMountedRef.current) setIsSessionPurged(false);
+    }, 3000);
   };
 
   const onDrop = useCallback((acceptedFiles: File[], fileRejections: any[]) => {
@@ -2014,18 +2053,28 @@ export default function App() {
       return;
     }
 
+    // Cancel any previous in-flight run to prevent stale responses overwriting newer runs
+    analyzeAbortRef.current?.abort();
+    const controller = new AbortController();
+    analyzeAbortRef.current = controller;
+    if (analyzeTimerRef.current) clearInterval(analyzeTimerRef.current);
+
     setIsAnalyzing(true);
     setError(null);
     setElapsedTime(0);
     setAnalysisStep("Initiating neural gateway...");
     const startTime = Date.now();
     const timer = setInterval(() => {
-      setElapsedTime((Date.now() - startTime) / 1000);
+      if (isMountedRef.current) {
+        setElapsedTime((Date.now() - startTime) / 1000);
+      }
     }, 100);
+    analyzeTimerRef.current = timer;
 
     try {
       // 0. Pre-flight health check
-      const healthCheck = await fetch("/api/health").catch(() => null);
+      const healthCheck = await fetch("/api/health", { signal: controller.signal }).catch(() => null);
+      if (controller.signal.aborted || !isMountedRef.current) return;
       if (!healthCheck || !healthCheck.ok) {
         console.warn(
           "Neural gateway appears unresponsive. Attempting direct sync anyway...",
@@ -2053,6 +2102,7 @@ export default function App() {
       const extractionResponse = await fetch("/api/analyze", {
         method: "POST",
         body: formData,
+        signal: controller.signal,
       });
 
       if (!extractionResponse.ok) {
@@ -2109,6 +2159,7 @@ export default function App() {
         headers: {
           "Content-Type": "application/json",
         },
+        signal: controller.signal,
         body: JSON.stringify({
           text,
           jobDescription,
@@ -2132,6 +2183,7 @@ export default function App() {
       setAnalysisStep("Parsing cognitive matrices output...");
 
       const analysis: AnalysisResult = await generationResponse.json();
+      if (controller.signal.aborted || !isMountedRef.current) return;
 
       setClientTraces([
         {
@@ -2273,13 +2325,24 @@ export default function App() {
       ]);
       saveToHistory(normalizedAnalysis, file, jobDescription, null, text);
     } catch (err: any) {
+      if (err?.name === "AbortError" || controller.signal.aborted) {
+        return;
+      }
       console.error("Analysis Error:", err);
-      setError(
-        err.message || "Interruption in analysis processing. Please retry.",
-      );
+      if (isMountedRef.current) {
+        setError(
+          err.message || "Interruption in analysis processing. Please retry.",
+        );
+      }
     } finally {
-      setIsAnalyzing(false);
       clearInterval(timer);
+      if (analyzeTimerRef.current === timer) {
+        analyzeTimerRef.current = null;
+      }
+      if (isMountedRef.current && analyzeAbortRef.current === controller) {
+        setIsAnalyzing(false);
+        analyzeAbortRef.current = null;
+      }
     }
   };
 
@@ -2502,7 +2565,12 @@ export default function App() {
       <main className="max-w-7xl mx-auto px-6 py-12">
         {isGuideOpen && (
           <div key="guide-modal" className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/75 backdrop-blur-sm overflow-y-auto">
-            <div className="max-w-4xl w-full bg-white dark:bg-[#111116] rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-8 md:p-12 space-y-8 my-auto">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Resume Formatting Protocol"
+              className="max-w-4xl w-full bg-white dark:bg-[#111116] rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-8 md:p-12 space-y-8 my-auto"
+            >
                 <div className="flex justify-between items-start">
                   <div>
                     <h3 className="text-3xl font-black text-zinc-950 dark:text-white font-display uppercase tracking-tighter mb-2">
@@ -2907,7 +2975,12 @@ export default function App() {
 
           {isPurgePromptOpen && (
             <div key="purge-prompt-modal" className="fixed inset-0 z-[110] flex items-center justify-center p-6 bg-black/75 backdrop-blur-sm">
-              <div className="max-w-md w-full bg-white dark:bg-[#111116] rounded-3xl border border-rose-500/35 p-10 space-y-6 shadow-2xl">
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Confirm Session Data Purge"
+                className="max-w-md w-full bg-white dark:bg-[#111116] rounded-3xl border border-rose-500/35 p-10 space-y-6 shadow-2xl"
+              >
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-3">
                     <div className="h-10 w-10 rounded-xl bg-rose-500/10 flex items-center justify-center">
@@ -3272,14 +3345,8 @@ export default function App() {
                           </div>
                           <button
                             onClick={() => {
-                              setResult(item.result);
-                              setStickyNotes(item.stickyNotes ? JSON.parse(JSON.stringify(item.stickyNotes)) : []);
-                              setHighlights(item.highlights ? JSON.parse(JSON.stringify(item.highlights)) : []);
-                              setPageSummaries(item.pageSummaries ? JSON.parse(JSON.stringify(item.pageSummaries)) : {});
-                              if (item.jobDescription) setJobDescription(item.jobDescription);
+                              restoreHistoryVersion(item as AnalysisHistoryItem);
                               setCompareIds([]);
-                              setSnapshotToast(`Activated version "${item.versionName || item.fileName}"`);
-                              setTimeout(() => setSnapshotToast(null), 3000);
                             }}
                             className="w-full mt-2 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black uppercase tracking-wider transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
                           >
@@ -5870,21 +5937,24 @@ AWS Certified Solutions Architect – Associate (2022)`;
                                       <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                                         Source:
                                       </span>
-                                      {reason.sourceUrl ? (
-                                        <a
-                                          href={reason.sourceUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 dark:text-violet-300 hover:underline"
-                                        >
-                                          <span>{reason.sourceLabel}</span>
-                                          <ExternalLink className="w-3 h-3" />
-                                        </a>
-                                      ) : (
-                                        <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
-                                          {reason.sourceLabel}
-                                        </span>
-                                      )}
+                                      {(() => {
+                                        const safeHref = toSafeExternalHref(reason.sourceUrl);
+                                        return safeHref ? (
+                                          <a
+                                            href={safeHref}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 dark:text-violet-300 hover:underline"
+                                          >
+                                            <span>{reason.sourceLabel}</span>
+                                            <ExternalLink className="w-3 h-3" />
+                                          </a>
+                                        ) : (
+                                          <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
+                                            {reason.sourceLabel}
+                                          </span>
+                                        );
+                                      })()}
                                     </div>
                                   )}
 
@@ -5982,21 +6052,24 @@ AWS Certified Solutions Architect – Associate (2022)`;
                                 <ul className="space-y-1.5">
                                   {result.groundingSources.slice(0, 4).map((src, sIdx) => (
                                     <li key={`ground-src-${sIdx}`} className="text-xs">
-                                      {src.url ? (
-                                        <a
-                                          href={src.url}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="flex items-center justify-between gap-2 text-violet-700 dark:text-violet-300 hover:underline font-medium"
-                                        >
-                                          <span className="truncate">{src.title}</span>
-                                          <ExternalLink className="w-3 h-3 shrink-0" />
-                                        </a>
-                                      ) : (
-                                        <span className="text-zinc-700 dark:text-zinc-300 font-medium block truncate">
-                                          {src.title}
-                                        </span>
-                                      )}
+                                      {(() => {
+                                        const safeHref = toSafeExternalHref(src.url);
+                                        return safeHref ? (
+                                          <a
+                                            href={safeHref}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="flex items-center justify-between gap-2 text-violet-700 dark:text-violet-300 hover:underline font-medium"
+                                          >
+                                            <span className="truncate">{src.title}</span>
+                                            <ExternalLink className="w-3 h-3 shrink-0" />
+                                          </a>
+                                        ) : (
+                                          <span className="text-zinc-700 dark:text-zinc-300 font-medium block truncate">
+                                            {src.title}
+                                          </span>
+                                        );
+                                      })()}
                                       {src.snippet && (
                                         <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
                                           {src.snippet}
@@ -6105,17 +6178,20 @@ AWS Certified Solutions Architect – Associate (2022)`;
                               </div>
 
                               <div className="flex items-center gap-2 flex-wrap">
-                                {linkedinUrl && (
-                                  <a
-                                    href={linkedinUrl.startsWith("http") ? linkedinUrl : `https://${linkedinUrl}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-xs text-[#4c1d95] dark:text-purple-300 bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 transition-colors duration-150 font-mono flex items-center gap-1.5"
-                                  >
-                                    <span>in/{linkedinUrl.replace(/^https?:\/\/(www\.)?linkedin\.com\/(in\/)?/i, "").replace(/\/+$/, "")}</span>
-                                    <ArrowRight className="w-3 h-3 -rotate-45" />
-                                  </a>
-                                )}
+                                {(() => {
+                                  const safeHref = toSafeExternalHref(linkedinUrl);
+                                  return safeHref ? (
+                                    <a
+                                      href={safeHref}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-xs text-[#4c1d95] dark:text-purple-300 bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 transition-colors duration-150 font-mono flex items-center gap-1.5"
+                                    >
+                                      <span>in/{linkedinUrl.replace(/^https?:\/\/(www\.)?linkedin\.com\/(in\/)?/i, "").replace(/\/+$/, "")}</span>
+                                      <ArrowRight className="w-3 h-3 -rotate-45" />
+                                    </a>
+                                  ) : null;
+                                })()}
                                 <button
                                   type="button"
                                   onClick={() => setIsConnectLinkedInModalOpen(true)}

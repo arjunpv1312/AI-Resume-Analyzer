@@ -56,10 +56,20 @@ export function runCareerMonteCarloSimulation(params: {
     trialsCount = 1000,
   } = params;
 
-  const clampedTrials = Math.min(2500, Math.max(200, Math.round(trialsCount)));
-  const clampedBase = Math.min(96, Math.max(40, baseScore));
+  const safeFinite = (val: number, fallback: number): number =>
+    typeof val === "number" && Number.isFinite(val) ? val : fallback;
+
+  const safeTrials = safeFinite(trialsCount, 1000);
+  const safeBase = safeFinite(baseScore, 70);
+  const safeInvariantRatio = Math.min(1, Math.max(0, safeFinite(invariantRatio, 0.3)));
+  const safeArchitecturalRatio = Math.min(1, Math.max(0, safeFinite(architecturalRatio, 0.25)));
+  const safeAnnualGrowthPct = Math.min(100, Math.max(0, safeFinite(annualSkillGrowthPct, 10)));
+  const safeMissingCount = Math.min(50, Math.max(0, Math.round(safeFinite(missingCount, 0))));
+
+  const clampedTrials = Math.min(2500, Math.max(200, Math.round(safeTrials)));
+  const clampedBase = Math.min(96, Math.max(40, Math.round(safeBase)));
   const rng = createSeededRng(
-    `${targetRole}|${clampedBase}|${annualSkillGrowthPct}|${clampedTrials}`
+    `${String(targetRole || "Systems Engineer").slice(0, 80)}|${clampedBase}|${safeAnnualGrowthPct}|${clampedTrials}`
   );
 
   // Horizon steps: 0y (2026), +2y (2028), +5y (2031), +10y (2036), +25y (2051), +100y (2126), +3000y (5026 proxy regime)
@@ -73,9 +83,12 @@ export function runCareerMonteCarloSimulation(params: {
   ];
 
   // Drift & volatility calibrated from Perennial Invariant ratio and upskilling pace
-  const growthDrift = (annualSkillGrowthPct - 10) * 0.095 + invariantRatio * 1.4 + architecturalRatio * 0.45;
-  const obsolescenceDrag = Math.max(0.2, (1 - invariantRatio) * 1.15 + missingCount * 0.14);
-  const annualVolatility = Math.max(2.2, 6.4 - invariantRatio * 2.8);
+  const growthDrift =
+    (safeAnnualGrowthPct - 10) * 0.095 +
+    safeInvariantRatio * 1.4 +
+    safeArchitecturalRatio * 0.45;
+  const obsolescenceDrag = Math.max(0.2, (1 - safeInvariantRatio) * 1.15 + safeMissingCount * 0.14);
+  const annualVolatility = Math.max(2.2, 6.4 - safeInvariantRatio * 2.8);
 
   const buckets: number[][] = checkpoints.map(() => []);
   let reachStaffCount = 0;
@@ -98,7 +111,7 @@ export function runCareerMonteCarloSimulation(params: {
       const dt = checkpoints[c].effectiveSpan - checkpoints[c - 1].effectiveSpan;
       const shock = sampleStandardNormal(rng);
       // Rare breakthrough or obsolescence disruption
-      const jump = rng() < 0.08 ? (invariantRatio > 0.3 ? 3.2 : -2.6) : 0;
+      const jump = rng() < 0.08 ? (safeInvariantRatio > 0.3 ? 3.2 : -2.6) : 0;
 
       // Mean-reverting logistic-bounded drift towards capability ceiling
       const headroom = (99 - score) / 45;
@@ -183,14 +196,14 @@ export function runCareerMonteCarloSimulation(params: {
 
   return {
     trialsCount: clampedTrials,
-    annualSkillGrowthPct,
+    annualSkillGrowthPct: safeAnnualGrowthPct,
     volatilityPct: Number(annualVolatility.toFixed(1)),
     sharpeResilienceRatio,
     timepoints,
     roleAdvancements,
     upsideNote:
-      annualSkillGrowthPct >= 15
-        ? `At +${annualSkillGrowthPct}% annual skill compounding, P50 resilience climbs to ${finalMedian}% with strong Principal/Fellow breakout probability.`
-        : `At +${annualSkillGrowthPct}% annual growth, syntax erosion partially offsets experience gains—raising invariant upskilling toward 15%+ improves P50 upside.`,
+      safeAnnualGrowthPct >= 15
+        ? `At +${safeAnnualGrowthPct}% annual skill compounding, P50 resilience climbs to ${finalMedian}% with strong Principal/Fellow breakout probability.`
+        : `At +${safeAnnualGrowthPct}% annual growth, syntax erosion partially offsets experience gains—raising invariant upskilling toward 15%+ improves P50 upside.`,
   };
 }

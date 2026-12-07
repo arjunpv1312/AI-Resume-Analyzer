@@ -407,9 +407,9 @@ export function runAtsSimulation(
   const scoreReasons: ScoreReasonItem[] = [];
 
   const strictnessMultiplier =
-    calibration?.strictness === "ruthless"
+    calibration?.strictness === "ruthless" || (calibration?.strictness as string) === "faang_strict"
       ? 1.25
-      : calibration?.strictness === "executive"
+      : calibration?.strictness === "executive" || (calibration?.strictness as string) === "executive_leadership"
       ? 1.15
       : 1.0;
 
@@ -988,7 +988,7 @@ export function runAtsSimulation(
     hasPhone,
     hasLinkedIn,
     hasLinkedInHeader: hasLinkedIn,
-    pageCount: Math.max(1, pages),
+    pageCount: Number.isFinite(pages) ? Math.min(50, Math.max(1, Math.round(pages))) : 1,
     topResumeKeywords,
     jobKeywordsFound,
     jobKeywordsMissing,
@@ -1038,27 +1038,66 @@ export function getModelCalibration() {
   return ACTIVE_MODEL_CALIBRATION;
 }
 
+const ALLOWED_CALIBRATION_STRICTNESS = new Set([
+  "standard",
+  "faang_strict",
+  "executive_leadership",
+  "technical_deep",
+  "balanced",
+  "ruthless",
+  "executive",
+]);
+
+const WEIGHT_KEYS = [
+  "impactQuantification",
+  "keywordAlignment",
+  "atsFormatting",
+  "actionVerbStrength",
+  "careerTrajectory",
+] as const;
+
+function sanitizeWeight(val: unknown, fallback: number): number {
+  const num = typeof val === "number" ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(100, Math.max(0, Math.round(num)));
+}
+
 export function updateModelCalibration(partial: any) {
   const nextEpoch = (ACTIVE_MODEL_CALIBRATION.trainingEpoch || 14) + 1;
-  const nextWeights = {
-    ...ACTIVE_MODEL_CALIBRATION.weights,
-    ...(partial?.weights || {}),
-  };
-  const nextStrictness = partial?.strictness || ACTIVE_MODEL_CALIBRATION.strictness || "standard";
+  const currentWeights = ACTIVE_MODEL_CALIBRATION.weights;
+  const rawWeights =
+    partial?.weights && typeof partial.weights === "object" && !Array.isArray(partial.weights)
+      ? partial.weights
+      : {};
+
+  const nextWeights: Record<string, number> = { ...currentWeights };
+  for (const key of WEIGHT_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(rawWeights, key)) {
+      nextWeights[key] = sanitizeWeight(rawWeights[key], currentWeights[key]);
+    }
+  }
+
+  const rawStrictness = typeof partial?.strictness === "string" ? partial.strictness.trim() : "";
+  const nextStrictness = ALLOWED_CALIBRATION_STRICTNESS.has(rawStrictness)
+    ? rawStrictness
+    : ACTIVE_MODEL_CALIBRATION.strictness || "standard";
+
+  const nextFocus =
+    typeof partial?.customPromptFocus === "string"
+      ? partial.customPromptFocus.trim().slice(0, 300)
+      : ACTIVE_MODEL_CALIBRATION.customPromptFocus;
+
   const nextAccuracy = Math.min(
     99.4,
     Number((96.2 + Math.min(3.0, nextEpoch * 0.15)).toFixed(1))
   );
 
   ACTIVE_MODEL_CALIBRATION = {
-    ...ACTIVE_MODEL_CALIBRATION,
-    ...partial,
+    version: ACTIVE_MODEL_CALIBRATION.version,
+    benchmarkDatasetSize: ACTIVE_MODEL_CALIBRATION.benchmarkDatasetSize,
     strictness: nextStrictness,
     weights: nextWeights,
-    customPromptFocus:
-      partial?.customPromptFocus !== undefined
-        ? partial.customPromptFocus
-        : ACTIVE_MODEL_CALIBRATION.customPromptFocus,
+    customPromptFocus: nextFocus,
     lastTrainedAt: new Date().toISOString(),
     trainingEpoch: nextEpoch,
     accuracyIndex: nextAccuracy,
@@ -1389,20 +1428,29 @@ export function buildCalibratedAnalysisResult(
       ? Math.min(98, Math.max(38, Math.round(42 + (atsSim.jobKeywordsFound.length / totalJdKeywords) * 54)))
       : Math.min(96, Math.max(55, 62 + atsSim.topResumeKeywords.length * 2));
 
-  const skillsMatch = aiPartialResult?.skillsMatch
-    ? Math.round(aiPartialResult.skillsMatch * 0.55 + computedSkillsMatch * 0.45)
+  const validScoreOrNull = (val: unknown): number | null => {
+    const n = typeof val === "number" ? val : Number(val);
+    return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : null;
+  };
+
+  const aiSkillsMatch = validScoreOrNull(aiPartialResult?.skillsMatch);
+  const skillsMatch = aiSkillsMatch !== null
+    ? Math.round(aiSkillsMatch * 0.55 + computedSkillsMatch * 0.45)
     : computedSkillsMatch;
 
-  const atsCompatibility = aiPartialResult?.atsCompatibility
-    ? Math.round(aiPartialResult.atsCompatibility * 0.5 + atsSim.rulesScore * 0.5)
+  const aiAtsCompat = validScoreOrNull(aiPartialResult?.atsCompatibility);
+  const atsCompatibility = aiAtsCompat !== null
+    ? Math.round(aiAtsCompat * 0.5 + atsSim.rulesScore * 0.5)
     : atsSim.rulesScore;
 
-  const formattingHealthScore = aiPartialResult?.formattingHealthScore
-    ? Math.round(aiPartialResult.formattingHealthScore * 0.5 + atsSim.formattingScore * 0.5)
+  const aiFormatScore = validScoreOrNull(aiPartialResult?.formattingHealthScore);
+  const formattingHealthScore = aiFormatScore !== null
+    ? Math.round(aiFormatScore * 0.5 + atsSim.formattingScore * 0.5)
     : atsSim.formattingScore;
 
-  const careerTrajectoryFitScore = aiPartialResult?.careerTrajectoryFitScore
-    ? Math.round(aiPartialResult.careerTrajectoryFitScore * 0.5 + Math.min(96, atsSim.bulletPointQualityScore + 6) * 0.5)
+  const aiTrajScore = validScoreOrNull(aiPartialResult?.careerTrajectoryFitScore);
+  const careerTrajectoryFitScore = aiTrajScore !== null
+    ? Math.round(aiTrajScore * 0.5 + Math.min(96, atsSim.bulletPointQualityScore + 6) * 0.5)
     : Math.min(96, Math.max(52, Math.round(atsSim.bulletPointQualityScore * 0.65 + skillsMatch * 0.35)));
 
   // Calibrated weighted overall score

@@ -69,6 +69,15 @@ export const HistoryComparisonModal: React.FC<HistoryComparisonModalProps> = ({
   const [copiedSummary, setCopiedSummary] = useState(false);
 
   React.useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
+  React.useEffect(() => {
     if (initialCompareIds.length >= 2) {
       setV1Id(initialCompareIds[0]);
       setV2Id(initialCompareIds[1]);
@@ -225,6 +234,9 @@ IMPROVEMENT DELTA:
       className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm overflow-y-auto"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Resume Version Comparison"
         className="bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-3xl w-full max-w-6xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto"
       >
           {/* Header */}

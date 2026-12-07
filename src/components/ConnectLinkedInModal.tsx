@@ -16,6 +16,7 @@ import {
   Share2,
   Compass,
 } from "lucide-react";
+import { toSafeExternalHref } from "../utils/safeUrl";
 
 interface ConnectLinkedInModalProps {
   isOpen: boolean;
@@ -433,14 +434,19 @@ export function ConnectLinkedInModal({
                   {linkedinUrl}
                 </p>
               </div>
-              <a
-                href={linkedinUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white flex items-center gap-1 bg-white dark:bg-zinc-900 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 shrink-0"
-              >
-                View <ExternalLink className="w-3 h-3" />
-              </a>
+              {(() => {
+                const safeHref = toSafeExternalHref(linkedinUrl);
+                return safeHref ? (
+                  <a
+                    href={safeHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white flex items-center gap-1 bg-white dark:bg-zinc-900 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 shrink-0"
+                  >
+                    View <ExternalLink className="w-3 h-3" />
+                  </a>
+                ) : null;
+              })()}
             </div>
           )}
 

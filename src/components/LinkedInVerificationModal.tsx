@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import { toSafeExternalHref } from "../utils/safeUrl";
 import {
   ResponsiveContainer,
   LineChart,
@@ -107,6 +108,32 @@ export const LinkedInVerificationModal: React.FC<
     const t = document.documentElement.getAttribute("data-theme");
     return t === "figma-dark" || t === "quantum-5026" || document.documentElement.classList.contains("dark");
   });
+
+  const isMountedRef = useRef(true);
+  const verifyIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const verifyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const auditTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const verifyAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (verifyIntervalRef.current) clearInterval(verifyIntervalRef.current);
+      if (verifyTimeoutRef.current) clearTimeout(verifyTimeoutRef.current);
+      if (auditTimeoutRef.current) clearTimeout(auditTimeoutRef.current);
+      verifyAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     const syncTheme = () => {
@@ -606,7 +633,10 @@ export const LinkedInVerificationModal: React.FC<
       },
     ]);
     setAuditSavedNotice(true);
-    setTimeout(() => setAuditSavedNotice(false), 2200);
+    if (auditTimeoutRef.current) clearTimeout(auditTimeoutRef.current);
+    auditTimeoutRef.current = setTimeout(() => {
+      if (isMountedRef.current) setAuditSavedNotice(false);
+    }, 2200);
   };
 
   if (!isOpen) return null;
@@ -654,19 +684,31 @@ export const LinkedInVerificationModal: React.FC<
       },
     ];
 
+    if (verifyIntervalRef.current) clearInterval(verifyIntervalRef.current);
+    if (verifyTimeoutRef.current) clearTimeout(verifyTimeoutRef.current);
+    verifyAbortRef.current?.abort();
+    const controller = new AbortController();
+    verifyAbortRef.current = controller;
+
     let current = 0;
     const interval = setInterval(() => {
+      if (!isMountedRef.current) {
+        clearInterval(interval);
+        return;
+      }
       if (current < steps.length) {
         setVerificationProgress(steps[current].progress);
         setCurrentVerificationStep(steps[current].text);
         current++;
       }
     }, 260);
+    verifyIntervalRef.current = interval;
 
     try {
       const response = await fetch("/api/linkedin/verify-trust", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           linkedinUrl,
           linkedinData: profileText,
@@ -677,6 +719,7 @@ export const LinkedInVerificationModal: React.FC<
       });
       const data = await response.json();
       clearInterval(interval);
+      if (!isMountedRef.current || controller.signal.aborted) return;
       setVerificationProgress(100);
       setCurrentVerificationStep(
         "5/5: Real-time verification complete. Credibility score updated."
@@ -697,14 +740,16 @@ export const LinkedInVerificationModal: React.FC<
         recordAuditSnapshot(resolvedScore);
       }
 
-      setTimeout(() => {
+      verifyTimeoutRef.current = setTimeout(() => {
+        if (!isMountedRef.current) return;
         setIsVerifying(false);
         if (onSaveVerifiedData && typeof resolvedScore === "number") {
           onSaveVerifiedData(finalUrl, finalProfile, resolvedScore);
         }
       }, 200);
-    } catch {
+    } catch (err: any) {
       clearInterval(interval);
+      if (err?.name === "AbortError" || !isMountedRef.current) return;
       setVerificationProgress(100);
       setCurrentVerificationStep(
         "5/5: Verification complete. Credibility score updated."
@@ -712,7 +757,8 @@ export const LinkedInVerificationModal: React.FC<
       if (typeof verificationResult.compositeTrustScore === "number") {
         recordAuditSnapshot(verificationResult.compositeTrustScore);
       }
-      setTimeout(() => {
+      verifyTimeoutRef.current = setTimeout(() => {
+        if (!isMountedRef.current) return;
         setIsVerifying(false);
         if (
           onSaveVerifiedData &&
@@ -777,7 +823,12 @@ ${verificationResult.auditChecks
       key="linkedin-verification-backdrop"
       className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-6 bg-[#09090b]/80 backdrop-blur-sm overflow-y-auto"
     >
-      <div className="bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto text-zinc-950 dark:text-zinc-100">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="LinkedIn Identity and Credibility Verification"
+        className="bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto text-zinc-950 dark:text-zinc-100"
+      >
         {/* Header */}
         <div className="px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] flex flex-wrap items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3">
@@ -1427,21 +1478,20 @@ ${verificationResult.auditChecks
                       onChange={(e) => setLinkedinUrl(e.target.value)}
                       className="w-full bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-xs text-zinc-950 dark:text-white placeholder-zinc-400 outline-none focus:border-violet-600"
                     />
-                    {linkedinUrl && (
-                      <a
-                        href={
-                          linkedinUrl.startsWith("http")
-                            ? linkedinUrl
-                            : `https://${linkedinUrl}`
-                        }
-                        target="_blank"
-                        rel="noreferrer"
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-violet-700 dark:hover:text-violet-300 p-1"
-                        title="Open LinkedIn profile"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
+                    {(() => {
+                      const safeHref = toSafeExternalHref(linkedinUrl);
+                      return safeHref ? (
+                        <a
+                          href={safeHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-violet-700 dark:hover:text-violet-300 p-1"
+                          title="Open LinkedIn profile"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      ) : null;
+                    })()}
                   </div>
                 </div>
 
