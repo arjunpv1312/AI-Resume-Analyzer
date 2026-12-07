@@ -5028,6 +5028,8 @@ AWS Certified Solutions Architect – Associate (2022)`;
                 {/* Prominent Resume Health Score Indicator (formattingScore + bulletPointQualityScore) */}
                 <ResumeHealthGauge
                   result={result}
+                  activeVersionId={activeVersionId}
+                  historyCount={history.length}
                   onOpenBuilder={() => setIsResumeBuilderOpen(true)}
                   onInspectReasons={() => {
                     setActiveStudioTab("scorecard");
