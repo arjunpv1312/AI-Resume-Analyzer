@@ -476,6 +476,46 @@ async function runSuite() {
       body: JSON.stringify({ message: 12345 }),
     });
     assert.equal(badChatRes.status, 400);
+
+    // /api/skills/yoy-growth validates empty payloads -> 400 and rejects __proto__ -> 400
+    const emptyYoYRes = await httpJson("/api/skills/yoy-growth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jobDescription: "", skills: [] }),
+    });
+    assert.equal(emptyYoYRes.status, 400);
+
+    const protoYoYRes = await httpJson("/api/skills/yoy-growth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      rawBody: '{"__proto__":{"polluted":true},"skills":["TypeScript"]}',
+    });
+    assert.equal(protoYoYRes.status, 400);
+
+    // Valid /api/skills/yoy-growth request either returns 200 with grounded YoY items or honest 503/429 (never NaN/500 crash)
+    const validYoYRes = await httpJson("/api/skills/yoy-growth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetRole: "Staff Backend Engineer",
+        jobDescription: "Required core skills: TypeScript, Kubernetes, PostgreSQL, Python, GraphQL.",
+        matchedSkills: ["TypeScript", "PostgreSQL"],
+      }),
+    });
+    assert.ok(
+      [200, 429, 502, 503].includes(validYoYRes.status),
+      `Unexpected /api/skills/yoy-growth status ${validYoYRes.status}`
+    );
+    if (validYoYRes.status === 200) {
+      assert.ok(Array.isArray(validYoYRes.json?.items) && validYoYRes.json.items.length > 0);
+      assert.ok(Number.isFinite(validYoYRes.json?.averageYoYGrowthPct));
+      assert.ok(Array.isArray(validYoYRes.json?.groundingSources));
+      for (const item of validYoYRes.json.items) {
+        assert.ok(typeof item.skill === "string" && item.skill.length > 0);
+        assert.ok(Number.isFinite(item.yoyGrowthPct) && item.yoyGrowthPct >= -90 && item.yoyGrowthPct <= 400);
+        assert.ok(["surging", "growing", "stable", "declining"].includes(item.trendDirection));
+      }
+    }
   });
 
   // =========================================================================

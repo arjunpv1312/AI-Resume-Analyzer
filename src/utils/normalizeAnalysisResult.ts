@@ -194,6 +194,12 @@ export function normalizeAnalysisResult(raw: any): AnalysisResult {
                 : undefined,
           }
         : undefined,
+    skillYoYGrowth:
+      input.skillYoYGrowth &&
+      typeof input.skillYoYGrowth === "object" &&
+      Array.isArray(input.skillYoYGrowth.items)
+        ? input.skillYoYGrowth
+        : undefined,
     atsMetadata: input.atsMetadata && typeof input.atsMetadata === "object" ? input.atsMetadata : {},
   };
 }

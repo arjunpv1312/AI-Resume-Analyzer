@@ -208,6 +208,27 @@ export interface FutureIntelligenceData {
   engineTrace: EngineTraceEntry[];
 }
 
+export interface SkillYoYGrowthItem {
+  skill: string;
+  yoyGrowthPct: number;
+  trendDirection: "surging" | "growing" | "stable" | "declining";
+  demandSignal: string;
+  sourceName?: string;
+  inResume: boolean;
+}
+
+export interface SkillYoYGrowthData {
+  targetRole: string;
+  skillSource: "job_description" | "role_baseline";
+  summary: string;
+  averageYoYGrowthPct: number;
+  topGrowingSkill: string;
+  items: SkillYoYGrowthItem[];
+  groundingSources: { title: string; url: string }[];
+  searchQueries: string[];
+  groundedAt: string;
+}
+
 export interface AnalysisResult {
   overallScore: number;
   atsCompatibility: number;
@@ -288,6 +309,7 @@ export interface AnalysisResult {
   fairnessAudit?: FairnessAuditInfo;
   githubVerification?: GithubVerificationData;
   futureIntelligence?: FutureIntelligenceData;
+  skillYoYGrowth?: SkillYoYGrowthData;
   atsMetadata?: {
     ocrUsed?: boolean;
     isScannedPdf?: boolean;

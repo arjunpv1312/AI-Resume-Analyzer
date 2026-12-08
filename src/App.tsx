@@ -86,6 +86,7 @@ import { GlassCard, ScoringCircle } from "./components/ScorecardPrimitives";
 import { FutureIntelligenceTab } from "./components/FutureIntelligenceTab";
 import { EngineTraceDrawer } from "./components/EngineTraceDrawer";
 import { ResumeHealthGauge } from "./components/ResumeHealthGauge";
+import { SkillYoYGrowthCard } from "./components/SkillYoYGrowthCard";
 import { exportAnalysisToExcel } from "./utils/excelExport";
 import { toSafeExternalHref } from "./utils/safeUrl";
 import {
@@ -6635,6 +6636,35 @@ AWS Certified Solutions Architect – Associate (2022)`;
                   <SkillDemandTrend
                     role={result.careerPath.topRole || "Target Role"}
                   />
+
+                  <PanelErrorBoundary compact fallbackTitle="Core Skill Year-over-Year Growth">
+                    <SkillYoYGrowthCard
+                      jobDescription={jobDescription}
+                      targetRole={result.careerPath?.topRole || result.targetRole || "Target Role"}
+                      coreSkills={Array.from(
+                        new Set([
+                          ...(result.atsAnalysis?.jobKeywordsFound || []),
+                          ...(result.atsAnalysis?.jobKeywordsMissing || []),
+                          ...(result.skillGapReport || []).map((g) => g.skill),
+                          ...(result.atsAnalysis?.topResumeKeywords || []),
+                          ...(result.foundSkills || []),
+                        ])
+                      )
+                        .filter(Boolean)
+                        .slice(0, 8)}
+                      matchedSkills={Array.from(
+                        new Set([
+                          ...(result.atsAnalysis?.jobKeywordsFound || []),
+                          ...(result.foundSkills || []),
+                        ])
+                      )}
+                      initialData={result.skillYoYGrowth}
+                      onDataLoaded={(yoyData) =>
+                        setResult((prev) => (prev ? { ...prev, skillYoYGrowth: yoyData } : prev))
+                      }
+                      onSkillClick={handleMissingSkillClick}
+                    />
+                  </PanelErrorBoundary>
 
                   {/* Missing Skills & Keyword Analysis */}
                   <div className="grid lg:grid-cols-2 gap-6">

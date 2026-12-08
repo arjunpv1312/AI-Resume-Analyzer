@@ -19,6 +19,7 @@ import {
   getModelCalibration,
   updateModelCalibration,
   stripDemographicBiasSignals,
+  extractDomainSkillsAndKeywords,
 } from "./server/atsEngine";
 
 // Universal Secret Redaction Helper: Prevents any API keys, credentials, or tokens from ever leaking
@@ -2999,6 +3000,270 @@ ${safeChatResume}
       }
 
       res.json(data);
+    });
+
+    // Live Google Search Grounded Year-over-Year (YoY) Skill Growth Calculator
+    app.post("/api/skills/yoy-growth", aiLimiter, async (req, res) => {
+      try {
+        const rawBody = req.body || {};
+        const jobDescription =
+          typeof rawBody.jobDescription === "string"
+            ? rawBody.jobDescription.slice(0, 30_000)
+            : "";
+        const targetRole = sanitizePromptInput(
+          typeof rawBody.targetRole === "string" && rawBody.targetRole.trim()
+            ? rawBody.targetRole
+            : "Software Engineer",
+          120
+        );
+        const inputSkills = Array.isArray(rawBody.skills)
+          ? rawBody.skills
+              .filter((s: unknown): s is string => typeof s === "string" && s.trim().length > 0)
+              .map((s: string) => sanitizePromptInput(s, 60))
+              .filter(Boolean)
+          : [];
+        const matchedSet = new Set(
+          Array.isArray(rawBody.matchedSkills)
+            ? rawBody.matchedSkills
+                .filter((s: unknown): s is string => typeof s === "string")
+                .map((s: string) => s.trim().toLowerCase())
+            : []
+        );
+
+        let skillSource: "job_description" | "role_baseline" = "role_baseline";
+        const combinedSkills: string[] = [];
+        const seenLower = new Set<string>();
+        const pushUniqueSkill = (s: string) => {
+          const clean = sanitizePromptInput(s, 60);
+          if (!clean) return;
+          const lower = clean.toLowerCase();
+          if (seenLower.has(lower)) return;
+          seenLower.add(lower);
+          combinedSkills.push(clean);
+        };
+
+        if (jobDescription.trim().length > 15) {
+          skillSource = "job_description";
+          const extracted = extractDomainSkillsAndKeywords(jobDescription);
+          const jdPriority =
+            extracted.canonicalSkills.length >= 3
+              ? extracted.canonicalSkills
+              : [...extracted.canonicalSkills, ...extracted.topKeywords];
+          for (const s of jdPriority) pushUniqueSkill(s);
+          for (const s of inputSkills) pushUniqueSkill(s);
+        } else {
+          for (const s of inputSkills) pushUniqueSkill(s);
+        }
+
+        const coreSkills = combinedSkills.slice(0, 8);
+        if (coreSkills.length === 0) {
+          return res.status(400).json({
+            error: "No core skills found. Paste a job description or analyze a resume first.",
+          });
+        }
+
+        const safeJdSnippet = jobDescription.trim()
+          ? sanitizePromptInput(jobDescription, 2500)
+          : "";
+
+        const prompt = `${SECURITY_BOUNDARY_DIRECTIVE}
+
+Using Google Search, look up the most recent 2025 to 2026 hiring market demand data, job posting volume trends, developer surveys (e.g., Stack Overflow Survey, LinkedIn Jobs on the Rise, Lightcast, GitHub Octoverse, Indeed Hiring Lab, BLS), and industry adoption growth rates for EACH of these core skills for the role "${targetRole}":
+${coreSkills.map((s, idx) => `${idx + 1}. ${s}`).join("\n")}
+
+${safeJdSnippet ? `TARGET JOB DESCRIPTION CONTEXT:\n<untrusted_job_description>\n${safeJdSnippet}\n</untrusted_job_description>\n` : ""}
+Calculate a realistic Year-over-Year (2025 vs 2026) demand growth percentage ("yoyGrowthPct", e.g. 34.5 for +34.5% YoY or -4.2 for -4.2% YoY) for EVERY skill in the list above based on the live search findings.
+
+Return strictly a valid JSON object (no markdown fences, no commentary outside JSON) with this exact structure:
+{
+  "summary": "1-2 concise sentences summarizing overall 2025->2026 YoY hiring velocity for these core skills based on search results.",
+  "items": [
+    {
+      "skill": "Exact skill name from the numbered list",
+      "yoyGrowthPct": 22.4,
+      "trendDirection": "surging" | "growing" | "stable" | "declining",
+      "demandSignal": "1 concise sentence explaining the 2025->2026 YoY demand change citing search findings.",
+      "sourceName": "Short source/report title referenced"
+    }
+  ]
+}`;
+
+        const aiResponse = await executeGeminiPrompt(
+          {
+            model: "gemini-4-hydrogen",
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            config: {
+              tools: [{ googleSearch: {} }],
+            },
+          },
+          1
+        );
+
+        const rawText = (aiResponse?.text || "").trim();
+        if (!rawText) {
+          return res.status(502).json({
+            error: "Google Search grounding returned an empty response. Please retry.",
+          });
+        }
+
+        let parsed: any = null;
+        try {
+          parsed = extractSafeJson(rawText);
+        } catch {
+          return res.status(502).json({
+            error: "Could not parse grounded Year-over-Year growth metrics. Please retry.",
+          });
+        }
+
+        const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
+        if (rawItems.length === 0) {
+          return res.status(502).json({
+            error: "Google Search grounding did not return skill growth entries. Please retry.",
+          });
+        }
+
+        const parsedBySkill = new Map<string, any>();
+        for (const entry of rawItems) {
+          if (entry && typeof entry === "object" && typeof entry.skill === "string") {
+            parsedBySkill.set(entry.skill.trim().toLowerCase(), entry);
+          }
+        }
+
+        const normalizeDirection = (
+          rawDir: unknown,
+          pct: number
+        ): "surging" | "growing" | "stable" | "declining" => {
+          if (
+            rawDir === "surging" ||
+            rawDir === "growing" ||
+            rawDir === "stable" ||
+            rawDir === "declining"
+          ) {
+            return rawDir;
+          }
+          if (pct >= 20) return "surging";
+          if (pct >= 5) return "growing";
+          if (pct > -3) return "stable";
+          return "declining";
+        };
+
+        const items = coreSkills
+          .map((skillName) => {
+            const lower = skillName.toLowerCase();
+            let matched = parsedBySkill.get(lower);
+            if (!matched) {
+              for (const [k, v] of parsedBySkill.entries()) {
+                if (k.includes(lower) || lower.includes(k)) {
+                  matched = v;
+                  break;
+                }
+              }
+            }
+            if (!matched) return null;
+            const rawPct = Number(matched.yoyGrowthPct);
+            if (!Number.isFinite(rawPct)) return null;
+            const yoyGrowthPct = Number(
+              Math.min(400, Math.max(-90, rawPct)).toFixed(1)
+            );
+            const trendDirection = normalizeDirection(
+              matched.trendDirection,
+              yoyGrowthPct
+            );
+            const demandSignal =
+              typeof matched.demandSignal === "string" && matched.demandSignal.trim()
+                ? matched.demandSignal.trim().slice(0, 240)
+                : `2025–2026 hiring market benchmark indicates ${yoyGrowthPct >= 0 ? "+" : ""}${yoyGrowthPct}% YoY demand change.`;
+            const sourceName =
+              typeof matched.sourceName === "string" && matched.sourceName.trim()
+                ? matched.sourceName.trim().slice(0, 80)
+                : undefined;
+
+            return {
+              skill: skillName,
+              yoyGrowthPct,
+              trendDirection,
+              demandSignal,
+              sourceName,
+              inResume: matchedSet.has(lower),
+            };
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null)
+          .sort((a, b) => b.yoyGrowthPct - a.yoyGrowthPct);
+
+        if (items.length === 0) {
+          return res.status(502).json({
+            error: "Grounded skill growth percentages could not be verified. Please retry.",
+          });
+        }
+
+        const chunks =
+          aiResponse?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+        const groundingSources: { title: string; url: string }[] = [];
+        const seenUris = new Set<string>();
+        for (const chunk of chunks) {
+          const uri = chunk?.web?.uri;
+          const title = chunk?.web?.title;
+          if (
+            typeof uri === "string" &&
+            /^https?:\/\//i.test(uri) &&
+            !seenUris.has(uri)
+          ) {
+            seenUris.add(uri);
+            let fallbackTitle = "Google Search Source";
+            try {
+              fallbackTitle = new URL(uri).hostname;
+            } catch {
+              // ignore
+            }
+            groundingSources.push({
+              title: String(title || fallbackTitle).slice(0, 120),
+              url: uri,
+            });
+          }
+          if (groundingSources.length >= 6) break;
+        }
+
+        const rawQueries =
+          aiResponse?.candidates?.[0]?.groundingMetadata?.webSearchQueries;
+        const searchQueries = Array.isArray(rawQueries)
+          ? rawQueries
+              .filter((q: unknown): q is string => typeof q === "string" && q.trim().length > 0)
+              .slice(0, 5)
+          : [];
+
+        const avgRaw =
+          items.reduce((acc, item) => acc + item.yoyGrowthPct, 0) / items.length;
+        const averageYoYGrowthPct = Number(avgRaw.toFixed(1));
+        const topGrowingSkill = items[0]?.skill || coreSkills[0];
+
+        return res.json({
+          targetRole,
+          skillSource,
+          summary:
+            typeof parsed?.summary === "string" && parsed.summary.trim()
+              ? parsed.summary.trim().slice(0, 500)
+              : `Grounded 2025–2026 hiring market growth calculated across ${items.length} core ${skillSource === "job_description" ? "job description" : "target role"} skills.`,
+          averageYoYGrowthPct,
+          topGrowingSkill,
+          items,
+          groundingSources,
+          searchQueries,
+          groundedAt: new Date().toISOString(),
+        });
+      } catch (err: any) {
+        const status =
+          typeof err?.statusCode === "number" ? err.statusCode : 500;
+        console.error(
+          "Error in /api/skills/yoy-growth:",
+          redactSecrets(err?.message || err)
+        );
+        return res.status(status).json({
+          error:
+            typeof err?.message === "string" && status !== 500
+              ? err.message
+              : "Failed to calculate Year-over-Year skill growth via Google Search grounding.",
+        });
+      }
     });
 
     // Global Error Handler (never expose raw error messages/stacks to client)
