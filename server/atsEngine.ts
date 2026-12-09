@@ -1016,26 +1016,48 @@ export function runAtsSimulation(
   };
 }
 
-// Global Stateful Model Calibration Store for Live Retraining
-let ACTIVE_MODEL_CALIBRATION: any = {
+export interface StudioModelCalibration {
+  version: string;
+  strictness: string;
+  weights: {
+    impactQuantification: number;
+    keywordAlignment: number;
+    atsFormatting: number;
+    actionVerbStrength: number;
+    careerTrajectory: number;
+  };
+  customPromptFocus: string;
+  lastTrainedAt: string;
+  trainingEpoch: number;
+  benchmarkDatasetSize: number;
+  accuracyIndex: number;
+}
+
+// Immutable baseline calibration defaults (isolated per request to prevent cross-user poisoning)
+const DEFAULT_WEIGHTS = Object.freeze({
+  impactQuantification: 30,
+  keywordAlignment: 25,
+  atsFormatting: 20,
+  actionVerbStrength: 15,
+  careerTrajectory: 10,
+});
+
+const DEFAULT_MODEL_CALIBRATION = Object.freeze({
   version: "v4.2-Enterprise-Neural-ATS",
   strictness: "standard",
-  weights: {
-    impactQuantification: 30,
-    keywordAlignment: 25,
-    atsFormatting: 20,
-    actionVerbStrength: 15,
-    careerTrajectory: 10,
-  },
+  weights: DEFAULT_WEIGHTS,
   customPromptFocus: "",
   lastTrainedAt: new Date().toISOString(),
   trainingEpoch: 14,
   benchmarkDatasetSize: 125000,
   accuracyIndex: 96.4,
-};
+});
 
-export function getModelCalibration() {
-  return ACTIVE_MODEL_CALIBRATION;
+export function getModelCalibration(): StudioModelCalibration {
+  return {
+    ...DEFAULT_MODEL_CALIBRATION,
+    weights: { ...DEFAULT_MODEL_CALIBRATION.weights },
+  };
 }
 
 const ALLOWED_CALIBRATION_STRICTNESS = new Set([
@@ -1062,39 +1084,70 @@ function sanitizeWeight(val: unknown, fallback: number): number {
   return Math.min(100, Math.max(0, Math.round(num)));
 }
 
-export function updateModelCalibration(partial: any) {
-  const nextEpoch = (ACTIVE_MODEL_CALIBRATION.trainingEpoch || 14) + 1;
-  const currentWeights = ACTIVE_MODEL_CALIBRATION.weights;
+function sanitizeFocusString(val: unknown): string {
+  if (typeof val !== "string") return "";
+  return val
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+    .replace(/</g, "‹")
+    .replace(/>/g, "›")
+    .trim()
+    .slice(0, 300);
+}
+
+/**
+ * Pure per-request calibration resolver: validates strictness, weights, focus string, and epoch
+ * without mutating any shared server-global state.
+ */
+export function resolveModelCalibration(
+  partial?: unknown,
+  currentEpoch?: unknown
+): StudioModelCalibration {
+  const base = getModelCalibration();
+  const input =
+    partial && typeof partial === "object" && !Array.isArray(partial)
+      ? (partial as Record<string, unknown>)
+      : null;
+
+  if (!input) {
+    return base;
+  }
+
+  const parsedCurrentEpoch =
+    typeof currentEpoch === "number" && Number.isFinite(currentEpoch)
+      ? Math.min(1000, Math.max(base.trainingEpoch, Math.round(currentEpoch)))
+      : base.trainingEpoch;
+  const nextEpoch = parsedCurrentEpoch + 1;
+
   const rawWeights =
-    partial?.weights && typeof partial.weights === "object" && !Array.isArray(partial.weights)
-      ? partial.weights
+    input.weights && typeof input.weights === "object" && !Array.isArray(input.weights)
+      ? (input.weights as Record<string, unknown>)
       : {};
 
-  const nextWeights: Record<string, number> = { ...currentWeights };
+  const nextWeights = { ...base.weights };
   for (const key of WEIGHT_KEYS) {
     if (Object.prototype.hasOwnProperty.call(rawWeights, key)) {
-      nextWeights[key] = sanitizeWeight(rawWeights[key], currentWeights[key]);
+      nextWeights[key] = sanitizeWeight(rawWeights[key], base.weights[key]);
     }
   }
 
-  const rawStrictness = typeof partial?.strictness === "string" ? partial.strictness.trim() : "";
+  const rawStrictness = typeof input.strictness === "string" ? input.strictness.trim() : "";
   const nextStrictness = ALLOWED_CALIBRATION_STRICTNESS.has(rawStrictness)
     ? rawStrictness
-    : ACTIVE_MODEL_CALIBRATION.strictness || "standard";
+    : base.strictness;
 
   const nextFocus =
-    typeof partial?.customPromptFocus === "string"
-      ? partial.customPromptFocus.trim().slice(0, 300)
-      : ACTIVE_MODEL_CALIBRATION.customPromptFocus;
+    input.customPromptFocus !== undefined
+      ? sanitizeFocusString(input.customPromptFocus)
+      : base.customPromptFocus;
 
   const nextAccuracy = Math.min(
     99.4,
     Number((96.2 + Math.min(3.0, nextEpoch * 0.15)).toFixed(1))
   );
 
-  ACTIVE_MODEL_CALIBRATION = {
-    version: ACTIVE_MODEL_CALIBRATION.version,
-    benchmarkDatasetSize: ACTIVE_MODEL_CALIBRATION.benchmarkDatasetSize,
+  return {
+    version: base.version,
+    benchmarkDatasetSize: base.benchmarkDatasetSize,
     strictness: nextStrictness,
     weights: nextWeights,
     customPromptFocus: nextFocus,
@@ -1102,7 +1155,6 @@ export function updateModelCalibration(partial: any) {
     trainingEpoch: nextEpoch,
     accuracyIndex: nextAccuracy,
   };
-  return ACTIVE_MODEL_CALIBRATION;
 }
 
 export function generateDeepDeterministicAnalysis(
@@ -1121,9 +1173,15 @@ export function generateDeepDeterministicAnalysis(
     };
     githubVerification?: any;
     biasProtections?: string[];
+    calibration?: StudioModelCalibration;
   }
 ): any {
-  const cal = getModelCalibration();
+  const cal = groundingContext?.calibration
+    ? {
+        ...groundingContext.calibration,
+        weights: { ...groundingContext.calibration.weights },
+      }
+    : getModelCalibration();
   const mappedCalibration: ModelCalibrationConfig = {
     strictness:
       cal.strictness === "faang_strict"

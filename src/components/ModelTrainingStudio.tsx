@@ -194,6 +194,7 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
           strictness,
           weights,
           customPromptFocus: customFeedback,
+          currentEpoch: result.modelCalibration?.trainingEpoch,
           resumeText: resumeText || result.atsMetadata?.rawText || "",
           jobDescription,
           pageCount: result.atsMetadata?.pageCount || 1,
