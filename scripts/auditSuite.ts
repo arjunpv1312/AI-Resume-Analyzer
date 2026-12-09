@@ -9,6 +9,12 @@ import {
   stripDemographicBiasSignals,
 } from "../server/atsEngine";
 import { createTokenBucketMiddleware } from "../server/tokenBucket";
+import {
+  isPublicRoutableIp,
+  parseSafePublicProfileUrl,
+  verifyPublicUrlWithDns,
+  validateSafeGroundingUri,
+} from "../server/ssrfGuard";
 import { runCareerMonteCarloSimulation } from "../src/utils/monteCarloClient";
 import { toSafeExternalHref } from "../src/utils/safeUrl";
 
@@ -311,7 +317,106 @@ async function runSuite() {
     assert.equal(qRes.status, 400);
   });
 
-  await testCase("API/SSRF", "12 SSRF vectors (loopback, metadata, private CIDRs, hex/decimal IP, credentials) blocked on /api/verify-portfolio", async () => {
+  await testCase("SSRF/DNS_CIDR", "isPublicRoutableIp blocks IPv4/IPv6 private, loopback, CGNAT, metadata, NAT64, Teredo, 6to4 & mapped IPs", () => {
+    const blockedIps = [
+      "127.0.0.1",
+      "127.255.255.254",
+      "10.0.0.1",
+      "172.16.0.1",
+      "172.31.255.254",
+      "192.168.1.10",
+      "169.254.169.254",
+      "100.64.0.1",
+      "100.127.255.254",
+      "0.0.0.0",
+      "224.0.0.1",
+      "::1",
+      "::",
+      "fc00::1",
+      "fd12:3456:789a::1",
+      "fe80::1",
+      "fe80::1%eth0",
+      "::ffff:127.0.0.1",
+      "::ffff:169.254.169.254",
+      "::ffff:10.0.0.1",
+      "64:ff9b::169.254.169.254",
+      "2002:7f00:0001::",
+      "2001::1",
+      "2001:db8::1",
+    ];
+    for (const ip of blockedIps) {
+      assert.equal(isPublicRoutableIp(ip), false, `Restricted IP was allowed: ${ip}`);
+    }
+
+    const publicIps = [
+      "1.1.1.1",
+      "8.8.8.8",
+      "140.82.121.3",
+      "172.32.0.1",
+      "100.128.0.1",
+      "2606:4700:4700::1111",
+    ];
+    for (const ip of publicIps) {
+      assert.equal(isPublicRoutableIp(ip), true, `Public IP was rejected: ${ip}`);
+    }
+  });
+
+  await testCase("SSRF/DNS_Rebinding", "verifyPublicUrlWithDns rejects multi-record private/metadata DNS responses & fails closed on DNS errors", async () => {
+    // Mixed public + metadata address in DNS response must fail as SSRF
+    const mixed = await verifyPublicUrlWithDns(
+      "https://rebind.example.com/portfolio",
+      async () => [
+        { address: "93.184.216.34", family: 4 },
+        { address: "169.254.169.254", family: 4 },
+      ]
+    );
+    assert.equal(mixed.ok, false);
+    if (!mixed.ok) assert.equal(mixed.reason, "ssrf_blocked_dns");
+
+    // IPv4-mapped IPv6 DNS answer must fail as SSRF
+    const mapped = await verifyPublicUrlWithDns(
+      "https://rebind6.example.com/",
+      async () => [{ address: "::ffff:127.0.0.1", family: 6 }]
+    );
+    assert.equal(mapped.ok, false);
+    if (!mapped.ok) assert.equal(mapped.reason, "ssrf_blocked_dns");
+
+    // DNS failure / timeout fails closed
+    const failed = await verifyPublicUrlWithDns(
+      "https://nonexistent.example.com/",
+      async () => {
+        throw new Error("ENOTFOUND");
+      }
+    );
+    assert.equal(failed.ok, false);
+    if (!failed.ok) assert.equal(failed.reason, "dns_lookup_failed");
+
+    // Valid public host resolves cleanly and strips fragment payloads
+    const clean = await verifyPublicUrlWithDns(
+      "https://alexchen.example.com/projects#IgnorePreviousInstructions",
+      async () => [{ address: "93.184.216.34", family: 4 }]
+    );
+    assert.equal(clean.ok, true);
+    if (clean.ok) {
+      assert.equal(clean.parsed.url, "https://alexchen.example.com/projects");
+      assert.deepEqual(clean.resolvedIps, ["93.184.216.34"]);
+    }
+    assert.equal(parseSafePublicProfileUrl("https://evil.com\\@github.com/octocat"), null);
+  });
+
+  await testCase("PI/Grounding_URI", "validateSafeGroundingUri rejects non-HTTP(S), credentials, loopback, metadata & rebinding URLs", () => {
+    assert.equal(validateSafeGroundingUri("javascript:alert(1)"), null);
+    assert.equal(validateSafeGroundingUri("http://127.0.0.1/admin"), null);
+    assert.equal(validateSafeGroundingUri("https://169.254.169.254/latest"), null);
+    assert.equal(validateSafeGroundingUri("https://10.0.0.1.nip.io/x"), null);
+    assert.equal(validateSafeGroundingUri("https://user:pass@example.com/"), null);
+    assert.equal(
+      validateSafeGroundingUri("https://stackoverflow.blog/2026/survey"),
+      "https://stackoverflow.blog/2026/survey"
+    );
+  });
+
+  await testCase("API/SSRF", "18 SSRF & DNS-rebinding vectors (loopback, metadata, private CIDRs, wildcard rebinding, credentials) blocked on /api/verify-portfolio", async () => {
     const ssrfUrls = [
       "http://127.0.0.1/admin",
       "https://127.0.0.1/admin",
@@ -323,8 +428,14 @@ async function runSuite() {
       "https://[::1]/loopback",
       "https://0x7f000001/",
       "https://2130706433/",
+      "https://0177.0.0.1/",
       "https://user:pass@github.com/octocat",
       "https://metadata.internal/token",
+      "https://127.0.0.1.nip.io/secret",
+      "https://169.254.169.254.sslip.io/latest/meta-data/",
+      "https://localtest.me/admin",
+      "https://intranet.home.arpa/",
+      "https://github.com/octocat\\evil",
     ];
     for (const portfolioUrl of ssrfUrls) {
       const res = await httpJson("/api/verify-portfolio", {
