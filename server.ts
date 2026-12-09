@@ -407,7 +407,7 @@ async function startServer() {
     }
 
     // Intercept all JSON responses to ensure no sensitive credentials or keys are ever returned to clients
-    app.use((req, res, next) => {
+    app.use((_req, res, next) => {
       const originalJson = res.json.bind(res);
       res.json = (body: any) => {
         return originalJson(redactSecrets(body));
@@ -537,7 +537,7 @@ async function startServer() {
         throw err;
       }
 
-      const { GoogleGenAI, ThinkingLevel, Type } = await import("@google/genai");
+      const { GoogleGenAI } = await import("@google/genai");
       let lastError: any = null;
       const attemptedSources: string[] = [];
 
@@ -601,10 +601,6 @@ async function startServer() {
               lastError = err;
               const errMsg = err?.message || "";
               const isAuthIssue = isAuthOrKeyError(err);
-              const isQuota =
-                errMsg.includes("Quota exceeded") ||
-                errMsg.includes("429") ||
-                errMsg.includes("RESOURCE_EXHAUSTED");
               const isTemporary =
                 errMsg.includes("503") ||
                 errMsg.includes("high demand") ||
@@ -912,7 +908,7 @@ async function startServer() {
     }
 
     // API Routes (health returns non-sensitive availability status only)
-    app.get("/api/health", (req, res) => {
+    app.get("/api/health", (_req, res) => {
       const keys = getAvailableGeminiApiKeys();
       res.json({
         status: "ok",
@@ -1717,7 +1713,7 @@ async function startServer() {
     });
 
     // Model Calibration & Retraining Endpoints
-    app.get("/api/model/calibration", (req, res) => {
+    app.get("/api/model/calibration", (_req, res) => {
       return res.json({
         success: true,
         calibration: getModelCalibration(),
@@ -2317,7 +2313,6 @@ Return strictly a valid JSON object matching this schema:
     app.post("/api/resume-coach", aiLimiter, async (req, res) => {
       try {
         const {
-          resumeText,
           jobDescription,
           analysisResult,
           currentResumeData,
@@ -2332,6 +2327,9 @@ Return strictly a valid JSON object matching this schema:
 
         const safeCoachRole = sanitizePromptInput(analysisResult?.targetRole || "Target Position", 150);
         const safeCoachRequest = sanitizePromptInput(userPrompt || quickAction, 1500);
+        const safeCoachJd = typeof jobDescription === "string" && jobDescription.trim()
+          ? sanitizePromptInput(jobDescription, 1500)
+          : "";
         const safeResumeJson = sanitizePromptInput(JSON.stringify(currentResumeData || {}, null, 2), 6000);
         const safeCoachHistory = sanitizePromptInput(
           JSON.stringify(Array.isArray(chatHistory) ? chatHistory.slice(-6) : []),
@@ -2345,7 +2343,7 @@ The candidate is working with you to optimize their resume for maximum ATS scori
 
 Context:
 - Target Role: <untrusted_target_role>${safeCoachRole}</untrusted_target_role>
-- Overall ATS Score: ${Number(analysisResult?.overallScore) || 70}%
+${safeCoachJd ? `- Target Job Description: <untrusted_job_description>${safeCoachJd}</untrusted_job_description>\n` : ""}- Overall ATS Score: ${Number(analysisResult?.overallScore) || 70}%
 - Missing JD Keywords: ${sanitizePromptInput(JSON.stringify(analysisResult?.atsAnalysis?.jobKeywordsMissing || []), 800)}
 - Low Quality Bullet Points: ${sanitizePromptInput(JSON.stringify(analysisResult?.atsAnalysis?.bulletPointIssues || []), 800)}
 - Formatting Flags: ${sanitizePromptInput(JSON.stringify(analysisResult?.atsAnalysis?.formattingFlags || []), 800)}
@@ -2958,50 +2956,6 @@ ${safeChatResume}
       }
     });
 
-    app.get("/api/trend", (req, res) => {
-      const role = String(req.query.role || "Target Role").slice(0, 120);
-      const period = String(req.query.period || "6-month").slice(0, 32);
-
-      let pointsCount = 6;
-      if (period === "1-month") pointsCount = 4;
-      else if (period === "3-month") pointsCount = 3;
-      else if (period === "12-month") pointsCount = 12;
-
-      // Deterministic hash seed based on role name
-      let hash = 0;
-      for (let i = 0; i < role.length; i++) {
-        hash = (hash << 5) - hash + role.charCodeAt(i);
-        hash |= 0;
-      }
-      const baseScore = 65 + (Math.abs(hash) % 25);
-
-      const allMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-      const currentMonthIndex = new Date().getMonth();
-      
-      const data = [];
-      if (period === "1-month") {
-        for (let i = 0; i < 4; i++) {
-          const delta = Math.sin((hash + i) * 1.5) * 6 + (i * 2);
-          data.push({
-            month: `Week ${i + 1}`,
-            demand: Math.min(99, Math.max(30, Math.round(baseScore + delta))),
-          });
-        }
-      } else {
-        for (let i = 0; i < pointsCount; i++) {
-          const monthIndex = (currentMonthIndex - (pointsCount - 1) + i + 1200) % 12;
-          const month = allMonths[monthIndex];
-          const delta = Math.sin((hash + i) * 0.8) * 8 + (i * 1.5);
-          data.push({
-            month,
-            demand: Math.min(99, Math.max(30, Math.round(baseScore + delta))),
-          });
-        }
-      }
-
-      res.json(data);
-    });
-
     // Live Google Search Grounded Year-over-Year (YoY) Skill Growth Calculator
     app.post("/api/skills/yoy-growth", aiLimiter, async (req, res) => {
       try {
@@ -3267,7 +3221,7 @@ Return strictly a valid JSON object (no markdown fences, no commentary outside J
     });
 
     // Global Error Handler (never expose raw error messages/stacks to client)
-    app.use((err: any, req: any, res: any, next: any) => {
+    app.use((err: any, _req: any, res: any, _next: any) => {
       if (err?.type === "entity.too.large" || err?.status === 413) {
         return res.status(413).json({
           error: "Request payload exceeds the maximum allowed size (2MB).",
@@ -3300,7 +3254,7 @@ Return strictly a valid JSON object (no markdown fences, no commentary outside J
       // Production static files serving
       const distPath = path.join(process.cwd(), "dist");
       app.use(express.static(distPath));
-      app.get("*", (req, res) => {
+      app.get("*", (_req, res) => {
         res.sendFile(path.join(distPath, "index.html"));
       });
     }

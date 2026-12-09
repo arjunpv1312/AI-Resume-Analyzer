@@ -12,17 +12,13 @@ import {
   Target,
   Sliders,
   ShieldCheck,
-  Download,
-  AlertCircle,
   Briefcase,
   GraduationCap,
   CheckCircle2,
-  Layers,
   Eye,
   Layout,
   AlignLeft,
   Check,
-  Zap,
 } from "lucide-react";
 
 export type ExportTemplate = "modern-executive" | "minimalist-ats" | "creative-impact";
@@ -63,7 +59,7 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
 
   // Styling & Theme options
   const [reportTheme, setReportTheme] = useState<"violet" | "obsidian" | "mono">("violet");
-  const [customTitle, setCustomTitle] = useState("Executive Career Intelligence & ATS Audit");
+  const customTitle = "Executive Career Intelligence & ATS Audit";
   const [customName, setCustomName] = useState(candidateName);
 
   const printAreaRef = useRef<HTMLDivElement>(null);

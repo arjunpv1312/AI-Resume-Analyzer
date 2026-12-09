@@ -1108,7 +1108,7 @@ export function updateModelCalibration(partial: any) {
 export function generateDeepDeterministicAnalysis(
   resumeText: string,
   jobDescription: string = "",
-  pageCount: number = 1,
+  _pageCount: number = 1,
   atsSim: any,
   linkedinUrl: string = "",
   linkedinData: string = "",

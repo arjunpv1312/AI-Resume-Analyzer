@@ -6,10 +6,6 @@ import {
   HeadingLevel,
   AlignmentType,
   BorderStyle,
-  Table,
-  TableRow,
-  TableCell,
-  WidthType,
 } from "docx";
 
 export async function exportFullReportToDocx(

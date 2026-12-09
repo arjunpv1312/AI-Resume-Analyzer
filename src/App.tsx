@@ -19,10 +19,7 @@ import {
   RefreshCw,
   Info,
   Layers,
-  Fingerprint,
   ShieldCheck,
-  EyeOff,
-  Trash2,
   ChevronDown,
   ChevronUp,
   XCircle,
@@ -43,16 +40,9 @@ import {
   BookmarkPlus,
   Camera,
   StickyNote,
-  ZoomIn,
-  ZoomOut,
-  RotateCcw,
-  Notebook,
-  Plus,
   Sun,
   Moon,
   Share2,
-  Users,
-  Sliders,
   Bot,
   FileSpreadsheet,
   Sparkles,
@@ -60,6 +50,8 @@ import {
   ExternalLink,
   Globe,
   Scale,
+  CheckSquare,
+  Square,
 } from "lucide-react";
 import { ResumeBuilderModal, applyPatchToSnapshot } from "./components/ResumeBuilderModal";
 import { AtsCopilotChat } from "./components/AtsCopilotChat";
@@ -87,6 +79,14 @@ import { FutureIntelligenceTab } from "./components/FutureIntelligenceTab";
 import { EngineTraceDrawer } from "./components/EngineTraceDrawer";
 import { ResumeHealthGauge } from "./components/ResumeHealthGauge";
 import { SkillYoYGrowthCard } from "./components/SkillYoYGrowthCard";
+import { SkillCloud } from "./components/SkillCloudPanel";
+import { AtsGuideModal } from "./components/AtsGuideModal";
+import { SessionHistoryDrawer, AnalysisHistoryItem } from "./components/SessionHistoryDrawer";
+import {
+  PdfAnnotatorPanel,
+  StickyNoteData,
+  HighlightData,
+} from "./components/PdfAnnotatorPanel";
 import { exportAnalysisToExcel } from "./utils/excelExport";
 import { toSafeExternalHref } from "./utils/safeUrl";
 import {
@@ -98,7 +98,6 @@ import {
   EngineTraceEntry,
 } from "./types";
 import { exportFullReportToDocx } from "./utils/fullReportExport";
-import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import {
   ResponsiveContainer,
   Tooltip as RechartsTooltip,
@@ -107,458 +106,25 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
-  AreaChart,
-  Area,
 } from "recharts";
-import { Document, Page, pdfjs } from "react-pdf";
-import "react-pdf/dist/Page/AnnotationLayer.css";
-import "react-pdf/dist/Page/TextLayer.css";
 
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).toString();
-
-interface StickyNoteData {
-  id: string;
-  x: number;
-  y: number;
-  text: string;
-  isOpen: boolean;
-  pageNumber: number;
-  color?: string; // "yellow" | "green" | "red" | "blue" | "purple"
-}
-
-const STICKY_COLOR_CONFIG: Record<
-  string,
+const ROLE_PRESETS: { label: string; jd: string }[] = [
   {
-    label: string;
-    dotColor: string;
-    headerBg: string;
-    bodyBg: string;
-    borderColor: string;
-    textColor: string;
-    placeholderColor: string;
-    badgeBg: string;
-  }
-> = {
-  yellow: {
-    label: "Edit",
-    dotColor: "#7e22ce",
-    headerBg: "bg-violet-700 text-white hover:bg-violet-800",
-    bodyBg: "bg-violet-50/95 text-zinc-950 border-violet-400",
-    borderColor: "border-violet-400",
-    textColor: "text-zinc-900",
-    placeholderColor: "placeholder:text-violet-700/60",
-    badgeBg: "bg-violet-500/20 text-violet-900 border-violet-500/40",
+    label: "Staff Engineer",
+    jd: "Staff / Lead Software Engineer\nRequirements: 7+ years with TypeScript, React, Node.js, distributed microservices, AWS, PostgreSQL, CI/CD automation, system design, and mentoring engineers to improve reliability and p99 latency.",
   },
-  green: {
-    label: "Keep",
-    dotColor: "#6b21a8",
-    headerBg: "bg-purple-700 text-white hover:bg-purple-800",
-    bodyBg: "bg-purple-50/95 text-zinc-950 border-purple-400",
-    borderColor: "border-purple-400",
-    textColor: "text-zinc-900",
-    placeholderColor: "placeholder:text-purple-700/60",
-    badgeBg: "bg-purple-500/20 text-purple-900 border-purple-500/40",
+  {
+    label: "AI / Data Lead",
+    jd: "Lead AI & Data Engineer\nRequirements: Production experience with Python, SQL, PyTorch or TensorFlow, LLM orchestration, RAG pipelines, Airflow/Spark ETL, Snowflake or BigQuery, A/B experimentation, and MLOps observability.",
   },
-  red: {
-    label: "Remove",
-    dotColor: "#e11d48",
-    headerBg: "bg-rose-600 text-white hover:bg-rose-700",
-    bodyBg: "bg-rose-50/95 text-zinc-950 border-rose-400",
-    borderColor: "border-rose-400",
-    textColor: "text-zinc-900",
-    placeholderColor: "placeholder:text-rose-700/60",
-    badgeBg: "bg-rose-500/20 text-rose-900 border-rose-500/40",
+  {
+    label: "Product Manager",
+    jd: "Senior Product Manager\nRequirements: 5+ years leading cross-functional B2B/SaaS product roadmaps, OKRs, PRDs, user research, funnel analytics, SQL/experimentation, stakeholder alignment, and go-to-market launches.",
   },
-  blue: {
-    label: "Idea",
-    dotColor: "#4c1d95",
-    headerBg: "bg-violet-900 text-white hover:bg-violet-950",
-    bodyBg: "bg-zinc-50/95 text-zinc-950 border-violet-500",
-    borderColor: "border-violet-500",
-    textColor: "text-zinc-900",
-    placeholderColor: "placeholder:text-zinc-500",
-    badgeBg: "bg-violet-600/20 text-violet-950 border-violet-600/40",
-  },
-  purple: {
-    label: "Question",
-    dotColor: "#18181b",
-    headerBg: "bg-zinc-900 text-white hover:bg-zinc-800",
-    bodyBg: "bg-white/95 text-zinc-950 border-zinc-400",
-    borderColor: "border-zinc-400",
-    textColor: "text-zinc-900",
-    placeholderColor: "placeholder:text-zinc-500",
-    badgeBg: "bg-zinc-800/15 text-zinc-900 border-zinc-400/50",
-  },
-};
-
-interface HighlightData {
-  id: string;
-  rects: { top: number; left: number; width: number; height: number }[];
-  color: string;
-  pageNumber: number;
-  keyword?: string;
-}
-
-interface AnalysisHistoryItem {
-  id: string;
-  date: string;
-  fileName: string;
-  versionName?: string;
-  jobDescription?: string;
-  resumeDataSnapshot?: AtsResumeData | null;
-  resumeTextSnapshot?: string;
-  result: AnalysisResult;
-  stickyNotes?: StickyNoteData[];
-  highlights?: HighlightData[];
-  pageSummaries?: Record<number, string>;
-}
-
-const INDUSTRY_SKILL_DATABASE: Record<string, { category: string; skills: string[] }[]> = {
-  software: [
-    { category: "Frontend & Web", skills: ["TypeScript", "React", "Next.js", "Vue.js", "Tailwind CSS", "GraphQL", "WebAssembly", "Redux"] },
-    { category: "Backend & APIs", skills: ["Node.js", "Python", "Go", "Java", "Spring Boot", "REST APIs", "gRPC", "Microservices"] },
-    { category: "Cloud & Infrastructure", skills: ["AWS", "Kubernetes", "Docker", "Terraform", "CI/CD", "PostgreSQL", "Redis", "Kafka"] },
-    { category: "Architecture & Testing", skills: ["System Design", "Unit Testing", "TDD", "Clean Code", "Performance Optimization"] },
-  ],
-  data: [
-    { category: "AI & ML Engine", skills: ["PyTorch", "TensorFlow", "Scikit-Learn", "LLMs", "NLP", "Computer Vision", "LangChain"] },
-    { category: "Data Engineering", skills: ["Python", "SQL", "Apache Spark", "Airflow", "ETL Pipelines", "Snowflake", "BigQuery"] },
-    { category: "Analytics & BI", skills: ["Pandas", "Power BI", "Tableau", "Data Modeling", "A/B Testing", "Statistical Modeling"] },
-  ],
-  product: [
-    { category: "Product Delivery", skills: ["Product Roadmap", "User Research", "Agile / Scrum", "OKRs", "PRDs", "Competitive Analysis"] },
-    { category: "Growth & Analytics", skills: ["KPI Tracking", "A/B Testing", "Funnel Optimization", "Google Analytics", "SQL Data Analysis"] },
-    { category: "Leadership & Stakeholders", skills: ["Stakeholder Alignment", "Cross-Functional Leadership", "Feature Prioritization"] },
-  ],
-  finance: [
-    { category: "Financial Analysis", skills: ["Financial Modeling", "Valuation", "EBITDA", "DCF Modeling", "Variance Analysis", "LBO"] },
-    { category: "Risk & Operations", skills: ["Portfolio Management", "Risk Management", "Budgeting", "Forecasting", "SAP", "Excel VBA"] },
-  ],
-  leadership: [
-    { category: "Executive Management", skills: ["P&L Management", "Strategic Planning", "Change Management", "Team Mentorship", "Vendor Relations"] },
-    { category: "Organizational Strategy", skills: ["Process Optimization", "Resource Allocation", "Governance", "Cross-Functional Alignment"] },
-  ],
-  cybersecurity: [
-    { category: "Security & Operations", skills: ["SIEM", "Penetration Testing", "Threat Intelligence", "Zero Trust", "ISO 27001", "SOC 2 Compliance"] },
-    { category: "Cloud & IAM", skills: ["Identity & Access Management (IAM)", "Cloud Security", "Cryptography", "Incident Response"] },
-  ],
-  marketing: [
-    { category: "Growth & Acquisition", skills: ["SEO Optimization", "Content Marketing", "HubSpot", "CAC / LTV Analysis", "Conversion Rate Optimization"] },
-    { category: "Brand Strategy", skills: ["Paid Search / PPC", "Google Ads", "Email Marketing Automation", "Brand Positioning"] },
-  ]
-};
-
-// Scorecard primitives imported from ./components/ScorecardPrimitives
-
-const ACTION_VERBS_LIST = [
-  "SPEARHEADED", "ARCHITECTED", "ENGINEERED", "ORCHESTRATED", "OPTIMIZED",
-  "ACCELERATED", "SCALED", "EXECUTED", "PIONEERED", "CHAMPIONED",
-  "OVERHAULED", "TRANSFORMED", "STREAMLINED", "MAXIMIZED", "MOBILIZED",
-  "DEPLOYED", "CULTIVATED", "EXPANDED", "LAUNCHED", "DIRECTED",
-  "ESTABLISHED", "SOLVED", "AUTOMATED", "DELIVERED"
 ];
-
-const PASSIVE_PHRASES_LIST = [
-  "RESPONSIBLE FOR", "WORKED ON", "HELPED WITH", "ASSISTED IN",
-  "HANDLED TASKS", "MAINTAINED", "SUPPORTED", "INVOLVED IN",
-  "PARTICIPATED", "DUTIES INCLUDED", "DEALT WITH", "MANAGED DAILY"
-];
-
-const SkillCloud = ({
-  found,
-  missing,
-  onSkillClick,
-}: {
-  found: string[];
-  missing: string[];
-  onSkillClick?: (skill: string) => void;
-}) => {
-  const [filterMode, setFilterMode] = React.useState<"all" | "action" | "passive">("all");
-
-  const combined = React.useMemo(() => {
-    const defaultActionVerbs = ["Spearheaded", "Architected", "Engineered", "Orchestrated", "Optimized", "Scaled", "Streamlined", "Pioneered"];
-    const defaultPassivePhrases = ["Responsible for", "Worked on", "Helped with", "Assisted in", "Handled tasks", "Duties included"];
-
-    const items = [
-      ...found.map((s, i) => ({
-        text: s,
-        type: "found" as const,
-        weight: 1 - (i / Math.max(1, found.length)) * 0.4,
-        isAction: ACTION_VERBS_LIST.some((v) => s.toUpperCase().includes(v)),
-        isPassive: PASSIVE_PHRASES_LIST.some((v) => s.toUpperCase().includes(v)),
-      })),
-      ...missing.map((s, i) => ({
-        text: s,
-        type: "missing" as const,
-        weight: 1 - (i / Math.max(1, missing.length)) * 0.4,
-        isAction: ACTION_VERBS_LIST.some((v) => s.toUpperCase().includes(v)),
-        isPassive: PASSIVE_PHRASES_LIST.some((v) => s.toUpperCase().includes(v)),
-      })),
-      ...defaultActionVerbs.map((v) => ({
-        text: v,
-        type: "found" as const,
-        weight: 0.85,
-        isAction: true,
-        isPassive: false,
-      })),
-      ...defaultPassivePhrases.map((v) => ({
-        text: v,
-        type: "missing" as const,
-        weight: 0.75,
-        isAction: false,
-        isPassive: true,
-      })),
-    ];
-
-    const uniqueMap = new Map<string, typeof items[0]>();
-    items.forEach((item) => {
-      if (!uniqueMap.has(item.text.toLowerCase())) {
-        uniqueMap.set(item.text.toLowerCase(), item);
-      }
-    });
-
-    return Array.from(uniqueMap.values());
-  }, [found, missing]);
-
-  const filteredItems = combined.filter((item) => {
-    if (filterMode === "action") return item.isAction;
-    if (filterMode === "passive") return item.isPassive;
-    return true;
-  });
-
-  return (
-    <div className="flex flex-col space-y-4">
-      {/* Verb Filter Controls */}
-      <div className="flex flex-wrap items-center justify-center gap-2 px-2">
-        <button
-          onClick={() => setFilterMode("all")}
-          className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
-            filterMode === "all"
-              ? "bg-zinc-900 dark:bg-violet-600 text-white shadow-sm border border-zinc-800 dark:border-violet-500"
-              : "bg-zinc-100 dark:bg-white/5 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white border border-zinc-200 dark:border-zinc-800"
-          }`}
-        >
-          All Skill Vectors ({combined.length})
-        </button>
-        <button
-          onClick={() => setFilterMode("action")}
-          className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 ${
-            filterMode === "action"
-              ? "bg-violet-600 text-white border border-violet-600 shadow-sm"
-              : "bg-violet-500/10 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 border border-violet-500/25"
-          }`}
-        >
-          <Zap className="w-3 h-3" /> Strong Action Verbs ({combined.filter((i) => i.isAction).length})
-        </button>
-        <button
-          onClick={() => setFilterMode("passive")}
-          className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 ${
-            filterMode === "passive"
-              ? "bg-rose-600 text-white border border-rose-600 shadow-sm"
-              : "bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 border border-rose-500/25"
-          }`}
-        >
-          <AlertCircle className="w-3 h-3" /> Passive / Weak Phrasing ({combined.filter((i) => i.isPassive).length})
-        </button>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-center gap-3 py-6 px-4 relative overflow-hidden min-h-[160px]">
-        {filteredItems.map((skill, i) => {
-          const size = Math.max(10, Math.floor(skill.weight * 20));
-          const isMissing = skill.type === "missing";
-
-          let styleClasses = "";
-          if (filterMode === "action" || skill.isAction) {
-            styleClasses = "bg-violet-500/12 text-violet-800 dark:text-violet-200 border border-violet-500/35";
-          } else if (filterMode === "passive" || skill.isPassive) {
-            styleClasses = "bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/35";
-          } else if (isMissing) {
-            styleClasses = "bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/30 hover:bg-rose-500/20";
-          } else {
-            styleClasses = "bg-purple-500/10 text-purple-800 dark:text-purple-200 border border-purple-500/25";
-          }
-
-          return (
-            <span
-              key={`${skill.text}-${i}`}
-              onClick={() => {
-                if ((isMissing || skill.isPassive) && onSkillClick) {
-                  onSkillClick(skill.text);
-                }
-              }}
-              title={
-                skill.isAction
-                  ? "Power Action Verb: Excellent impact multiplier"
-                  : skill.isPassive
-                  ? "Weak Phrasing: Click to rewrite with AI Coach"
-                  : isMissing
-                  ? "Click to frame this skill in AI Coach"
-                  : "Matched Skill"
-              }
-              className={`inline-flex items-center rounded-xl px-3 py-1.5 ${styleClasses} ${
-                isMissing || skill.isPassive ? "cursor-pointer" : "cursor-default"
-              } font-bold uppercase tracking-wider transition-colors duration-150 relative`}
-              style={{
-                fontSize: `${size}px`,
-              }}
-            >
-              {skill.text}
-              {skill.isAction && (
-                <span className="ml-1.5 text-[7px] bg-violet-600/20 text-violet-800 dark:text-violet-200 px-1.5 py-0.5 rounded font-extrabold uppercase tracking-tighter">
-                  Power
-                </span>
-              )}
-              {skill.isPassive && (
-                <span className="ml-1.5 text-[7px] bg-rose-600/20 text-rose-800 dark:text-rose-200 px-1.5 py-0.5 rounded font-extrabold uppercase tracking-tighter">
-                  Rewrite
-                </span>
-              )}
-              {isMissing && !skill.isAction && !skill.isPassive && (
-                <span className="ml-1.5 text-[8px] bg-rose-500/25 text-rose-800 dark:text-rose-200 px-1.5 py-0.5 rounded font-extrabold uppercase">
-                  Frame
-                </span>
-              )}
-            </span>
-          );
-        })}
-      </div>
-    </div>
-  );
-};
-
-function SkillDemandTrend({ role }: { role: string }) {
-  const [data, setData] = useState<{ month: string; demand: number }[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [period, setPeriod] = useState("6-month");
-
-  useEffect(() => {
-    let isMounted = true;
-    setLoading(true);
-    fetch(`/api/trend?role=${encodeURIComponent(role)}&period=${period}`)
-      .then((res) => res.json())
-      .then((d) => {
-        if (isMounted) {
-          setData(d);
-          setLoading(false);
-        }
-      })
-      .catch((e) => {
-        console.error(e);
-        if (isMounted) setLoading(false);
-      });
-    return () => {
-      isMounted = false;
-    };
-  }, [role, period]);
-
-  return (
-    <GlassCard className="mt-8">
-      <div className="flex flex-col items-center justify-center space-y-2 mb-8 relative">
-        <h3 className="text-xs font-black text-zinc-700 dark:text-zinc-300 uppercase tracking-[0.3em] text-center">
-          Market Demand Trend
-        </h3>
-        <p className="text-[10px] text-zinc-500 font-bold tracking-widest uppercase text-center">
-          Historical demand for {role}
-        </p>
-        
-        <div className="absolute right-0 top-0">
-          <select 
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-            className="bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 text-[10px] font-bold uppercase tracking-widest py-1.5 px-3 rounded-lg focus:outline-none focus:ring-1 focus:ring-violet-500/50 transition-all cursor-pointer"
-          >
-            <option value="1-month">1 Month</option>
-            <option value="3-month">3 Months</option>
-            <option value="6-month">6 Months</option>
-            <option value="12-month">12 Months</option>
-          </select>
-        </div>
-      </div>
-
-      <div className="h-64 w-full">
-        {loading ? (
-          <div className="w-full h-full flex items-center justify-center text-zinc-500 text-xs uppercase tracking-widest font-bold">
-            <Loader2 className="w-4 h-4 mr-2 animate-spin text-violet-600 dark:text-violet-400" /> Fetching Trend
-            Data...
-          </div>
-        ) : data.length > 0 ? (
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart
-              data={data}
-              margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
-            >
-              <defs>
-                <linearGradient id="colorDemand" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#7e22ce" stopOpacity={0.32} />
-                  <stop offset="95%" stopColor="#7e22ce" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid
-                strokeDasharray="3 3"
-                stroke="rgba(113,113,122,0.18)"
-                vertical={false}
-              />
-              <XAxis
-                dataKey="month"
-                stroke="#71717a"
-                tick={{
-                  fill: "#71717a",
-                  fontSize: 10,
-                  fontWeight: 700,
-                }}
-                tickMargin={10}
-              />
-              <YAxis
-                stroke="#71717a"
-                tick={{ fill: "#71717a", fontSize: 10 }}
-              />
-              <RechartsTooltip
-                content={({ active, payload, label }) => {
-                  if (active && payload && payload.length) {
-                    return (
-                      <div className="bg-zinc-950 border border-zinc-800 p-3 rounded-lg shadow-xl">
-                        <p className="text-white text-xs font-bold uppercase">
-                          {label}
-                        </p>
-                        <p className="text-violet-400 text-[10px] font-black uppercase mt-1">
-                          Demand Index: {payload[0].value}
-                        </p>
-                      </div>
-                    );
-                  }
-                  return null;
-                }}
-              />
-              <Area
-                type="monotone"
-                dataKey="demand"
-                isAnimationActive={false}
-                stroke="#7e22ce"
-                strokeWidth={2.5}
-                fillOpacity={1}
-                fill="url(#colorDemand)"
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-zinc-500 text-xs font-bold">
-            No data available
-          </div>
-        )}
-      </div>
-    </GlassCard>
-  );
-}
 
 export default function App() {
   const printRef = useRef<HTMLDivElement>(null);
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: "AI_Resume_Analysis",
-  });
 
   const fullReportPrintRef = useRef<HTMLDivElement>(null);
   const handleFullReportPdfPrint = useReactToPrint({
@@ -588,6 +154,8 @@ export default function App() {
   };
 
   const [file, setFile] = useState<File | null>(null);
+  const [resumeInputMode, setResumeInputMode] = useState<"file" | "paste">("file");
+  const [pastedResumeText, setPastedResumeText] = useState("");
   const [jobDescription, setJobDescription] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [linkedinData, setLinkedinData] = useState("");
@@ -616,19 +184,42 @@ export default function App() {
   const [history, setHistory] = useState<AnalysisHistoryItem[]>([]);
   const [currentTheme, setCurrentTheme] = useState<string>(() => {
     try {
-      return localStorage.getItem("resume_analyzer_theme") || "canva-light";
+      const saved = localStorage.getItem("resume_analyzer_theme");
+      return saved === "figma-dark" ? "figma-dark" : "canva-light";
     } catch {
       return "canva-light";
     }
   });
   const [activeStudioTab, setActiveStudioTab] = useState<"scorecard" | "skills" | "career" | "canvas" | "future">("scorecard");
+  const [skillSearchQuery, setSkillSearchQuery] = useState("");
+  const [skillStatusFilter, setSkillStatusFilter] = useState<"all" | "matched" | "missing">("all");
+  const [checkedActionItems, setCheckedActionItems] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem("ats_action_checklist_v1");
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("ats_action_checklist_v1", JSON.stringify(checkedActionItems));
+    } catch {
+      // ignore storage quota failures
+    }
+  }, [checkedActionItems]);
+  const toggleActionItem = (actionKey: string) => {
+    setCheckedActionItems((prev) => ({
+      ...prev,
+      [actionKey]: !prev[actionKey],
+    }));
+  };
   const [isTraceDrawerOpen, setIsTraceDrawerOpen] = useState(false);
   const [clientTraces, setClientTraces] = useState<EngineTraceEntry[]>([]);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
-  const [pendingNoteClear, setPendingNoteClear] = useState<"page" | "all" | null>(null);
 
   const isMountedRef = useRef(true);
   const analyzeAbortRef = useRef<AbortController | null>(null);
@@ -931,32 +522,9 @@ export default function App() {
     examples: string[];
   } | null>(null);
   const [isGeneratingRecDetail, setIsGeneratingRecDetail] = useState(false);
-  const [numPages, setNumPages] = useState<number>();
-  const [pageNumber, setPageNumber] = useState<number>(1);
-  const [pdfScale, setPdfScale] = useState<number>(0.8);
-  const [sidebarSearch, setSidebarSearch] = useState<string>("");
   const [pageSummaries, setPageSummaries] = useState<Record<number, string>>({});
   const [stickyNotes, setStickyNotes] = useState<StickyNoteData[]>([]);
-  const [defaultStickyColor, setDefaultStickyColor] = useState<string>("yellow");
   const [highlights, setHighlights] = useState<HighlightData[]>([]);
-  const [annotationMode, setAnnotationMode] = useState<"sticky" | "highlight" | "batch">(
-    "sticky",
-  );
-  const [highlightColor, setHighlightColor] = useState<string>(
-    "rgba(126, 34, 206, 0.35)",
-  );
-  const [visibleStickyNotes, setVisibleStickyNotes] = useState(true);
-  const [isExportingPdf, setIsExportingPdf] = useState(false);
-  const [visibleHighlightColors, setVisibleHighlightColors] = useState<string[]>([
-    "rgba(126, 34, 206, 0.35)",
-    "rgba(168, 85, 247, 0.35)",
-    "rgba(76, 29, 149, 0.32)",
-    "rgba(225, 29, 72, 0.32)",
-  ]);
-  const [batchInput, setBatchInput] = useState("");
-  const [batchFeedback, setBatchFeedback] = useState<string | null>(null);
-  const [activeBatchKeywords, setActiveBatchKeywords] = useState<{ keyword: string; color: string }[]>([]);
-  const [isBatchSuggestOpen, setIsBatchSuggestOpen] = useState(false);
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null);
   const [isResumeBuilderOpen, setIsResumeBuilderOpen] = useState(false);
   const [isCopilotDrawerOpen, setIsCopilotDrawerOpen] = useState(false);
@@ -1233,315 +801,9 @@ export default function App() {
     setTimeout(() => setSnapshotToast(null), 3000);
   };
 
-  const getMatchedIndustrySkills = useCallback(
-    (targetRole?: string, inputQuery?: string) => {
-      const roleLower = (targetRole || "").toLowerCase();
-      let key = "software";
-      if (
-        roleLower.includes("data") ||
-        roleLower.includes("machine") ||
-        roleLower.includes("ai") ||
-        roleLower.includes("analyst")
-      ) {
-        key = "data";
-      } else if (
-        roleLower.includes("product") ||
-        roleLower.includes("program") ||
-        roleLower.includes("project")
-      ) {
-        key = "product";
-      } else if (
-        roleLower.includes("finan") ||
-        roleLower.includes("account") ||
-        roleLower.includes("bank")
-      ) {
-        key = "finance";
-      } else if (
-        roleLower.includes("director") ||
-        roleLower.includes("vp") ||
-        roleLower.includes("executive") ||
-        roleLower.includes("chief") ||
-        roleLower.includes("head")
-      ) {
-        key = "leadership";
-      } else if (
-        roleLower.includes("sec") ||
-        roleLower.includes("cyber") ||
-        roleLower.includes("audit")
-      ) {
-        key = "cybersecurity";
-      } else if (
-        roleLower.includes("mark") ||
-        roleLower.includes("growth") ||
-        roleLower.includes("sale")
-      ) {
-        key = "marketing";
-      }
-
-      const db = INDUSTRY_SKILL_DATABASE[key] || INDUSTRY_SKILL_DATABASE.software;
-      const matchedMap: Record<string, string[]> = {};
-      const query = (inputQuery || "").toLowerCase().trim();
-
-      db.forEach((cat) => {
-        const filtered = cat.skills.filter(
-          (sk) => !query || sk.toLowerCase().includes(query),
-        );
-        if (filtered.length > 0) {
-          matchedMap[cat.category] = filtered;
-        }
-      });
-
-      return { industryName: key, skillsByCategory: matchedMap };
-    },
-    [],
-  );
-
-  const findKeywordRectsInContainer = useCallback((
-    containerEl: HTMLElement,
-    keyword: string
-  ): { top: number; left: number; width: number; height: number }[] => {
-    if (!keyword || !keyword.trim() || !containerEl) return [];
-
-    const containerRect = containerEl.getBoundingClientRect();
-    const rects: { top: number; left: number; width: number; height: number }[] = [];
-    const lowerKeyword = keyword.toLowerCase().trim();
-
-    const treeWalker = document.createTreeWalker(
-      containerEl,
-      NodeFilter.SHOW_TEXT,
-      null
-    );
-
-    const textNodes: Text[] = [];
-    let currentNode = treeWalker.nextNode();
-    while (currentNode) {
-      if (
-        currentNode.parentElement &&
-        !currentNode.parentElement.closest(".sticky-note") &&
-        !currentNode.parentElement.closest(".pdf-highlight") &&
-        !currentNode.parentElement.closest(".no-pdf-scan")
-      ) {
-        textNodes.push(currentNode as Text);
-      }
-      currentNode = treeWalker.nextNode();
-    }
-
-    for (const node of textNodes) {
-      const text = node.nodeValue || "";
-      const lowerText = text.toLowerCase();
-      let index = lowerText.indexOf(lowerKeyword);
-
-      while (index !== -1) {
-        try {
-          const range = document.createRange();
-          range.setStart(node, index);
-          range.setEnd(node, index + lowerKeyword.length);
-
-          const clientRects = Array.from(range.getClientRects());
-          for (const r of clientRects) {
-            if (r.width > 0 && r.height > 0) {
-              rects.push({
-                top: r.top - containerRect.top,
-                left: r.left - containerRect.left,
-                width: r.width,
-                height: r.height,
-              });
-            }
-          }
-        } catch (err) {
-          console.warn("Batch highlight range error:", err);
-        }
-        index = lowerText.indexOf(lowerKeyword, index + lowerKeyword.length);
-      }
-    }
-
-    if (rects.length === 0 && textNodes.length > 0) {
-      let fullText = "";
-      const map: { node: Text; startInFull: number; endInFull: number }[] = [];
-
-      for (const node of textNodes) {
-        const val = node.nodeValue || "";
-        map.push({
-          node,
-          startInFull: fullText.length,
-          endInFull: fullText.length + val.length,
-        });
-        fullText += val;
-      }
-
-      const lowerFull = fullText.toLowerCase();
-      let index = lowerFull.indexOf(lowerKeyword);
-
-      while (index !== -1) {
-        const matchEnd = index + lowerKeyword.length;
-        const startEntry = map.find(
-          (m) => index >= m.startInFull && index < m.endInFull
-        );
-        const endEntry = map.find(
-          (m) => matchEnd > m.startInFull && matchEnd <= m.endInFull
-        );
-
-        if (startEntry && endEntry) {
-          try {
-            const range = document.createRange();
-            range.setStart(startEntry.node, index - startEntry.startInFull);
-            range.setEnd(endEntry.node, matchEnd - endEntry.startInFull);
-
-            const clientRects = Array.from(range.getClientRects());
-            for (const r of clientRects) {
-              if (r.width > 0 && r.height > 0) {
-                rects.push({
-                  top: r.top - containerRect.top,
-                  left: r.left - containerRect.left,
-                  width: r.width,
-                  height: r.height,
-                });
-              }
-            }
-          } catch (err) {
-            console.warn("Cross-node range error:", err);
-          }
-        }
-        index = lowerFull.indexOf(lowerKeyword, matchEnd);
-      }
-    }
-
-    return rects;
-  }, []);
-
-  const colorPalette = [
-    "rgba(126, 34, 206, 0.35)",
-    "rgba(168, 85, 247, 0.35)",
-    "rgba(76, 29, 149, 0.32)",
-    "rgba(225, 29, 72, 0.32)",
-  ];
-
-  const handleBatchHighlight = (targetKeyword: string, customColor?: string) => {
-    const trimmed = targetKeyword.trim();
-    if (!trimmed) return;
-
-    const colorToUse =
-      customColor ||
-      highlightColor ||
-      colorPalette[activeBatchKeywords.length % colorPalette.length];
-
-    const containerEl = document.getElementById("pdf-page-container");
-    if (!containerEl) {
-      setBatchFeedback(`Open Document Preview to highlight "${trimmed}"`);
-      setTimeout(() => setBatchFeedback(null), 3000);
-      return;
-    }
-
-    const rects = findKeywordRectsInContainer(containerEl, trimmed);
-
-    if (rects.length > 0) {
-      const newHighlight: HighlightData = {
-        id: `batch_${trimmed.toLowerCase()}_p${pageNumber}_${Date.now()}`,
-        rects,
-        color: colorToUse,
-        pageNumber,
-        keyword: trimmed,
-      };
-
-      setHighlights((prev) => [
-        ...prev.filter(
-          (h) =>
-            !(
-              h.pageNumber === pageNumber &&
-              h.keyword?.toLowerCase() === trimmed.toLowerCase()
-            )
-        ),
-        newHighlight,
-      ]);
-
-      setBatchFeedback(
-        `Highlighted ${rects.length} instance(s) of "${trimmed}" on Page ${pageNumber}`
-      );
-    } else {
-      setBatchFeedback(
-        `0 instances of "${trimmed}" found on Page ${pageNumber}. Registered for page navigation.`
-      );
-    }
-
-    setActiveBatchKeywords((prev) => {
-      if (prev.some((k) => k.keyword.toLowerCase() === trimmed.toLowerCase())) {
-        return prev.map((k) =>
-          k.keyword.toLowerCase() === trimmed.toLowerCase()
-            ? { ...k, color: colorToUse }
-            : k
-        );
-      }
-      return [...prev, { keyword: trimmed, color: colorToUse }];
-    });
-
-    setAnnotationMode("batch");
-    setTimeout(() => setBatchFeedback(null), 4000);
-  };
-
-  const clearBatchHighlight = (targetKeyword: string) => {
-    const lower = targetKeyword.toLowerCase();
-    setHighlights((prev) =>
-      prev.filter((h) => !h.keyword || h.keyword.toLowerCase() !== lower)
-    );
-    setActiveBatchKeywords((prev) =>
-      prev.filter((k) => k.keyword.toLowerCase() !== lower)
-    );
-    setBatchFeedback(`Removed batch highlights for "${targetKeyword}"`);
-    setTimeout(() => setBatchFeedback(null), 3000);
-  };
-
-  const clearAllBatchHighlights = () => {
-    setHighlights((prev) => prev.filter((h) => !h.keyword));
-    setActiveBatchKeywords([]);
-    setBatchFeedback("Cleared all batch highlights");
-    setTimeout(() => setBatchFeedback(null), 3000);
-  };
-
-  useEffect(() => {
-    if (activeBatchKeywords.length === 0) return;
-    const timer = setTimeout(() => {
-      const containerEl = document.getElementById("pdf-page-container");
-      if (!containerEl) return;
-
-      activeBatchKeywords.forEach(({ keyword, color }) => {
-        const rects = findKeywordRectsInContainer(containerEl, keyword);
-        if (rects.length > 0) {
-          const newHl: HighlightData = {
-            id: `batch_${keyword.toLowerCase()}_p${pageNumber}_${Date.now()}`,
-            rects,
-            color,
-            pageNumber,
-            keyword,
-          };
-
-          setHighlights((prev) => [
-            ...prev.filter(
-              (h) =>
-                !(
-                  h.pageNumber === pageNumber &&
-                  h.keyword?.toLowerCase() === keyword.toLowerCase()
-                )
-            ),
-            newHl,
-          ]);
-        }
-      });
-    }, 400);
-
-    return () => clearTimeout(timer);
-  }, [pageNumber, activeBatchKeywords, findKeywordRectsInContainer]);
   const [isExecutiveMode, setIsExecutiveMode] = useState(false);
-  // LinkedIn View Mode: "network" (Referral Connection Graph) or "badge" (Profile Trust Badge)
-  const [linkedInViewTab, setLinkedInViewTab] = useState<"network" | "badge">("badge");
 
-  function onDocumentLoadSuccess({ numPages }: { numPages: number }): void {
-    setNumPages(numPages);
-    setPageNumber(1);
-  }
-
-  const linkedinCopy = `🚀 Just analyzed my resume with Executive Career Intelligence! Accurate ATS scores, skill gap analysis, and tailored strategic career roadmap insights. Check it out to level up your professional profile! 📄✨ 
-
-#AI #CareerDevelopment #ResumeTips #FutureOfWork`;
+  const linkedinCopy = `🚀 Just analyzed my resume with Resume Studio! Clear ATS scoring, skill gap analysis, and actionable bullet fixes. #CareerDevelopment #ResumeTips`;
 
   const [copiedText, setCopiedText] = useState(false);
   const [editingVersionId, setEditingVersionId] = useState<string | null>(null);
@@ -1558,206 +820,6 @@ export default function App() {
     navigator.clipboard.writeText(text);
     setCopiedText(true);
     setTimeout(() => setCopiedText(false), 2000);
-  };
-
-  const exportAnnotatedPdf = async () => {
-    if (!file) return;
-    setIsExportingPdf(true);
-    try {
-      const arrayBuffer = await file.arrayBuffer();
-      const pdfDoc = await PDFDocument.load(arrayBuffer);
-      const pages = pdfDoc.getPages();
-      
-      const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-
-      // Base width for the react-pdf render is 1000 * 0.8 = 800
-      const renderWidth = 800;
-
-      // Add Highlights
-      highlights.forEach(h => {
-        if (!visibleHighlightColors.includes(h.color)) return;
-        const pageIndex = h.pageNumber - 1;
-        if (pageIndex < 0 || pageIndex >= pages.length) return;
-        
-        const page = pages[pageIndex];
-        const { width: pdfWidth, height: pdfHeight } = page.getSize();
-        
-        const scale = pdfWidth / renderWidth;
-        
-        const match = h.color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
-        let colorObj = rgb(0.55, 0.36, 0.96);
-        let opacity = 0.35;
-        
-        if (match) {
-          colorObj = rgb(parseInt(match[1])/255, parseInt(match[2])/255, parseInt(match[3])/255);
-          if (match[4]) opacity = parseFloat(match[4]);
-        }
-
-        h.rects.forEach(rect => {
-          // pdf-lib y axis is from bottom to top
-          const pdfX = rect.left * scale;
-          const pdfY = pdfHeight - ((rect.top + rect.height) * scale);
-          const pdfW = rect.width * scale;
-          const pdfH = rect.height * scale;
-          
-          page.drawRectangle({
-            x: pdfX,
-            y: pdfY,
-            width: pdfW,
-            height: pdfH,
-            color: colorObj,
-            opacity: opacity,
-          });
-        });
-      });
-
-      // Add Sticky Notes
-      if (visibleStickyNotes) {
-        stickyNotes.forEach(note => {
-          const pageIndex = note.pageNumber - 1;
-          if (pageIndex < 0 || pageIndex >= pages.length) return;
-          
-          const page = pages[pageIndex];
-          const { width: pdfWidth, height: pdfHeight } = page.getSize();
-          const scale = pdfWidth / renderWidth;
-          
-          const colorKey = note.color && STICKY_COLOR_CONFIG[note.color] ? note.color : "yellow";
-          const catLabel = STICKY_COLOR_CONFIG[colorKey].label;
-          let fillRgb = rgb(0.93, 0.90, 0.99);
-          if (colorKey === "green") fillRgb = rgb(0.95, 0.91, 0.99);
-          else if (colorKey === "red") fillRgb = rgb(0.99, 0.88, 0.90);
-          else if (colorKey === "blue") fillRgb = rgb(0.91, 0.87, 0.98);
-          else if (colorKey === "purple") fillRgb = rgb(0.94, 0.89, 0.99);
-
-          const textContent = note.text ? note.text.trim() : "";
-          const rawLines = textContent ? textContent.split(/\r?\n/) : ["(Empty Note)"];
-          const lines: string[] = [];
-          rawLines.forEach(l => {
-            if (l.length <= 26) lines.push(l);
-            else {
-              const chunks = l.match(/.{1,26}(\s+|$)/g) || [l];
-              lines.push(...chunks.map(c => c.trim()));
-            }
-          });
-
-          const boxWidth = 145;
-          const headerHeight = 16;
-          const lineHeight = 11;
-          const padding = 6;
-          const boxHeight = headerHeight + padding + Math.max(1, lines.length) * lineHeight + padding;
-
-          const pdfX = Math.min(Math.max(0, note.x * scale), pdfWidth - boxWidth);
-          const pdfY = Math.max(0, pdfHeight - (note.y * scale) - boxHeight);
-          
-          // Draw rectangle background for sticky note
-          page.drawRectangle({
-            x: pdfX,
-            y: pdfY,
-            width: boxWidth,
-            height: boxHeight,
-            color: fillRgb,
-            opacity: 0.95,
-            borderColor: rgb(0.3, 0.3, 0.3),
-            borderWidth: 0.5,
-          });
-          
-          page.drawText(`Note [${catLabel}]:`, {
-            x: pdfX + padding,
-            y: pdfY + boxHeight - 14,
-            size: 8.5,
-            font,
-            color: rgb(0.1, 0.1, 0.1),
-          });
-
-          lines.forEach((lineText, idx) => {
-            const lineY = pdfY + boxHeight - 14 - headerHeight - (idx * lineHeight);
-            if (lineY > pdfY + 2) {
-              page.drawText(lineText, {
-                x: pdfX + padding,
-                y: lineY,
-                size: 8,
-                font,
-                color: rgb(0.15, 0.15, 0.15),
-              });
-            }
-          });
-        });
-      }
-
-      const pdfBytes = await pdfDoc.save();
-      const blob = new Blob([pdfBytes], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      const cleanName = file.name.replace(/\.[^/.]+$/, "");
-      link.download = `Annotated_${cleanName}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error("Failed to export annotated PDF", error);
-      alert("Could not export annotated PDF. Please check console for details.");
-    } finally {
-      setIsExportingPdf(false);
-    }
-  };
-
-  const exportStickyNotesSummary = () => {
-    const hasPageSummaries = Object.values(pageSummaries).some((s) => s && s.trim());
-    if (stickyNotes.length === 0 && !hasPageSummaries) return;
-
-    const fileName = file ? file.name : "Document";
-    const dateStr = new Date().toLocaleString();
-
-    let content = `==================================================\n`;
-    content += `DOCUMENT ANNOTATION & NOTES SUMMARY\n`;
-    content += `Document: ${fileName}\n`;
-    content += `Total Sticky Notes: ${stickyNotes.length}\n`;
-    content += `Export Date: ${dateStr}\n`;
-    content += `==================================================\n\n`;
-
-    if (hasPageSummaries) {
-      content += `=== PAGE EXECUTIVE SUMMARIES & NOTES ===\n`;
-      Object.entries(pageSummaries).sort(([a], [b]) => Number(a) - Number(b)).forEach(([pNum, text]) => {
-        if (text && text.trim()) {
-          content += `PAGE ${pNum}:\n${text.trim()}\n\n`;
-        }
-      });
-      content += `==================================================\n\n`;
-    }
-
-    if (stickyNotes.length > 0) {
-      content += `=== STICKY NOTES ===\n`;
-      const pageNumbers = Array.from(
-        new Set(stickyNotes.map((n) => n.pageNumber))
-      ).sort((a, b) => a - b);
-
-      pageNumbers.forEach((pNum) => {
-        content += `PAGE ${pNum}\n`;
-        content += `--------------------------------------------------\n`;
-        const notesOnPage = stickyNotes.filter((n) => n.pageNumber === pNum);
-        notesOnPage.forEach((note, idx) => {
-          const colorKey =
-            note.color && STICKY_COLOR_CONFIG[note.color] ? note.color : "yellow";
-          const cat = STICKY_COLOR_CONFIG[colorKey].label.toUpperCase();
-          content += `[${cat}] Note #${idx + 1}:\n`;
-          content += `${note.text ? note.text.trim() : "(Empty Note)"}\n\n`;
-        });
-        content += `\n`;
-      });
-    }
-
-    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    const cleanName = fileName.replace(/\.[^/.]+$/, "");
-    link.download = `Notes_Summary_${cleanName}.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
   // Load history from localStorage
@@ -1780,10 +842,7 @@ export default function App() {
 
   React.useEffect(() => {
     document.documentElement.setAttribute("data-theme", currentTheme);
-    document.documentElement.classList.toggle(
-      "dark",
-      currentTheme === "figma-dark" || currentTheme === "quantum-5026"
-    );
+    document.documentElement.classList.toggle("dark", currentTheme === "figma-dark");
     try {
       localStorage.setItem("resume_analyzer_theme", currentTheme);
     } catch {
@@ -1998,6 +1057,7 @@ export default function App() {
 
     // Explicitly unsetting all sensitive variables for garbage collection
     setFile(null);
+    setPastedResumeText("");
     setResult(null);
     setJobDescription("");
     setPortfolioUrl("");
@@ -2006,6 +1066,12 @@ export default function App() {
     setError(null);
     setSharedResumeData(null);
     setPendingPatchToApply(null);
+    setCheckedActionItems({});
+    try {
+      localStorage.removeItem("ats_action_checklist_v1");
+    } catch {
+      // ignore
+    }
     setIsCopilotDrawerOpen(false);
     setIsSessionPurged(true);
     setIsPurgePromptOpen(false);
@@ -2049,9 +1115,20 @@ export default function App() {
     });
 
   const analyzeResume = async () => {
-    if (!file) {
-      setError("Resume file is required component for analysis.");
+    const trimmedPaste = pastedResumeText.trim();
+    const activeFile =
+      file ||
+      (trimmedPaste
+        ? new File([trimmedPaste], "Pasted_Resume.txt", { type: "text/plain" })
+        : null);
+
+    if (!activeFile) {
+      setError("Upload a resume file or paste resume text to run an analysis.");
       return;
+    }
+
+    if (!file && activeFile) {
+      setFile(activeFile);
     }
 
     // Cancel any previous in-flight run to prevent stale responses overwriting newer runs
@@ -2063,7 +1140,7 @@ export default function App() {
     setIsAnalyzing(true);
     setError(null);
     setElapsedTime(0);
-    setAnalysisStep("Initiating neural gateway...");
+    setAnalysisStep("Preparing resume analysis...");
     const startTime = Date.now();
     const timer = setInterval(() => {
       if (isMountedRef.current) {
@@ -2078,26 +1155,23 @@ export default function App() {
       if (controller.signal.aborted || !isMountedRef.current) return;
       if (!healthCheck || !healthCheck.ok) {
         console.warn(
-          "Neural gateway appears unresponsive. Attempting direct sync anyway...",
+          "Health check returned non-OK. Continuing with analysis request...",
         );
-      } else {
-        const healthData = await healthCheck.json().catch(() => ({}));
-        console.log("Neural gateway active:", healthData.timestamp);
       }
 
-      setAnalysisStep("Formatting document for structural extraction...");
+      setAnalysisStep("Sanitizing inputs & formatting document...");
       // 1. Sanitize Inputs
       const cleanJD = DOMPurify.sanitize(jobDescription);
 
       // 2. Extract text from server
       const formData = new FormData();
-      formData.append("resume", file);
+      formData.append("resume", activeFile);
       formData.append("jobDescription", cleanJD);
       if (linkedinUrl) {
         formData.append("linkedinUrl", DOMPurify.sanitize(linkedinUrl));
       }
 
-      setAnalysisStep("Parsing resume text via server-side engine...");
+      setAnalysisStep("Extracting resume sections and text...");
 
       const extractT0 = performance.now();
       const extractionResponse = await fetch("/api/analyze", {
@@ -2147,12 +1221,10 @@ export default function App() {
       }
 
       const extractDurationMs = Math.round((performance.now() - extractT0) * 10) / 10;
-      setAnalysisStep("Running deterministic ATS rule simulations...");
+      setAnalysisStep("Evaluating ATS compatibility and skill match...");
       const { text, pageCount, atsMetadata } = await extractionResponse.json();
 
-      setAnalysisStep(
-        "Initiating high-dimensional intelligence model generation...",
-      );
+      setAnalysisStep("Generating live benchmarks and action plan...");
 
       const generateT0 = performance.now();
       const generationResponse = await fetch("/api/generate-analysis", {
@@ -2176,12 +1248,12 @@ export default function App() {
         const errorData = await generationResponse.json().catch(() => ({}));
         const errMessage =
           errorData.error ||
-          "Intelligence processing is temporarily unavailable. Please retry in a moment.";
+          "Analysis service is temporarily unavailable. Please retry in a moment.";
         throw new Error(errMessage);
       }
 
       const generateDurationMs = Math.round((performance.now() - generateT0) * 10) / 10;
-      setAnalysisStep("Parsing cognitive matrices output...");
+      setAnalysisStep("Finalizing scorecard...");
 
       const analysis: AnalysisResult = await generationResponse.json();
       if (controller.signal.aborted || !isMountedRef.current) return;
@@ -2189,7 +1261,7 @@ export default function App() {
       setClientTraces([
         {
           id: "client_extract",
-          stage: "Client Document Extraction",
+          stage: "Document Extraction",
           algorithm: "DOMPurify + Multipart Upload",
           complexity: "O(N)",
           durationMs: extractDurationMs,
@@ -2199,8 +1271,8 @@ export default function App() {
         },
         {
           id: "client_generate",
-          stage: "Server Intelligence Sync",
-          algorithm: "Indexed BM25 + Year-5026 Synthesis",
+          stage: "ATS Scoring & Grounding",
+          algorithm: "Deterministic ATS + Live Market Search",
           complexity: "O(N + E log V)",
           durationMs: generateDurationMs,
           status: "passed",
@@ -2324,7 +1396,7 @@ export default function App() {
           ],
         },
       ]);
-      saveToHistory(normalizedAnalysis, file, jobDescription, null, text);
+      saveToHistory(normalizedAnalysis, activeFile, jobDescription, null, text);
     } catch (err: any) {
       if (err?.name === "AbortError" || controller.signal.aborted) {
         return;
@@ -2408,6 +1480,7 @@ export default function App() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const hasLinkedInConnected = Boolean(
@@ -2421,341 +1494,92 @@ export default function App() {
     <div className="min-h-screen">
       <div className="bg-gradient-body"></div>
 
-      {/* Executive Studio Navigation */}
+      {/* Top Studio Navigation */}
       <nav className="sticky top-0 z-50 bg-white/95 dark:bg-[#09090b]/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 shadow-sm">
-        <div className="max-w-7xl mx-auto px-6 h-[72px] flex items-center justify-between">
-          <div 
+        <div className="max-w-7xl mx-auto px-6 h-[68px] flex items-center justify-between gap-4">
+          <div
             onClick={() => {
               setResult(null);
               setFile(null);
             }}
-            className="flex items-center gap-3.5 cursor-pointer group"
+            className="flex items-center gap-3 cursor-pointer group shrink-0"
           >
-            <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-violet-700 via-violet-600 to-purple-600 flex items-center justify-center shadow-sm text-white group-hover:scale-105 transition-transform">
-              <Wand2 className="h-5 w-5" />
+            <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-violet-700 via-violet-600 to-purple-600 flex items-center justify-center shadow-sm text-white group-hover:scale-105 transition-transform">
+              <Wand2 className="h-4.5 w-4.5" />
             </div>
             <div className="flex flex-col">
-              <div className="flex items-center gap-2">
-                <span className="text-lg font-black font-display tracking-tight text-zinc-950 dark:text-white">
-                  Resume Studio
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[10px] font-extrabold uppercase tracking-wide border border-violet-200 dark:border-violet-800">
-                  AI Canvas
-                </span>
-              </div>
-              <span className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
-                Executive ATS & Career Workspace
+              <span className="text-base font-black font-display tracking-tight text-zinc-950 dark:text-white leading-tight">
+                Resume Studio
+              </span>
+              <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                ATS & Career Workspace
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 text-xs font-bold text-zinc-600 dark:text-zinc-300">
-            {/* Theme Toggle: White Studio vs Obsidian Dark vs Year-5026 Quantum Obsidian */}
+          <div className="flex items-center gap-2.5 text-xs font-bold text-zinc-600 dark:text-zinc-300">
             <div className="flex items-center bg-zinc-100 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200 dark:border-zinc-800">
               <button
                 type="button"
-                onClick={() => {
-                  setCurrentTheme("canva-light");
-                }}
+                onClick={() => setCurrentTheme("canva-light")}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                   currentTheme === "canva-light"
                     ? "bg-white text-violet-700 shadow-sm font-extrabold"
                     : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
                 }`}
-                title="Switch to White Studio Theme"
+                title="Switch to Light Theme"
               >
                 <Sun className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Light</span>
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setCurrentTheme("figma-dark");
-                }}
+                onClick={() => setCurrentTheme("figma-dark")}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                   currentTheme === "figma-dark"
                     ? "bg-zinc-950 text-white shadow-sm font-extrabold border border-zinc-800"
                     : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
                 }`}
-                title="Switch to Obsidian Dark Theme"
+                title="Switch to Dark Theme"
               >
                 <Moon className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Dark</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentTheme("quantum-5026");
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  currentTheme === "quantum-5026"
-                    ? "bg-[#4c1d95] text-white shadow-sm font-extrabold border border-[#7e22ce]"
-                    : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
-                }`}
-                title="Switch to Year-5026 Quantum Obsidian Theme"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">5026</span>
-              </button>
             </div>
 
-            {/* ATS Resume Generator & AI Coach Trigger */}
             {result && (
               <button
+                type="button"
                 onClick={() => setIsResumeBuilderOpen(true)}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-violet-700 to-purple-700 text-white font-bold text-xs transition-all flex items-center gap-2 shadow-sm hover:from-violet-600 hover:to-purple-600 active:scale-95 cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-violet-700 to-purple-700 text-white font-bold text-xs transition-all flex items-center gap-1.5 shadow-sm hover:from-violet-600 hover:to-purple-600 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Wand2 className="h-3.5 w-3.5" />
                 <span>ATS Builder</span>
               </button>
             )}
 
-            {/* Draft Version Switcher & Quick Save if session history exists */}
-            {history.length > 0 && (
-              <div className="hidden md:flex items-center gap-1.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-2.5 py-1.5 rounded-xl no-print">
-                <Layers className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
-                <select
-                  value={activeVersionId || (history[0]?.id ?? "")}
-                  onChange={(e) => switchActiveVersion(e.target.value)}
-                  aria-label="Switch active resume draft version"
-                  className="bg-transparent text-xs font-semibold text-zinc-800 dark:text-zinc-200 focus:outline-none cursor-pointer max-w-[140px] truncate"
-                >
-                  {history.map((ver, idx) => (
-                    <option key={`top-ver-${ver.id || idx}-${idx}`} value={ver.id} className="bg-white dark:bg-zinc-950 text-zinc-950 dark:text-white">
-                      {ver.versionName || `Draft ${history.length - idx}`} ({ver.result?.overallScore || 0}%)
-                    </option>
-                  ))}
-                  <option key="opt-new" value="__new__" className="bg-violet-50 text-violet-700 dark:bg-violet-950 dark:text-violet-300 font-bold">
-                    + Save Draft
-                  </option>
-                </select>
-                {history.length >= 2 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCompareIds([history[1].id, history[0].id]);
-                      setIsComparisonModalOpen(true);
-                    }}
-                    className="ml-1 px-2 py-0.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 text-violet-700 dark:text-violet-300 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
-                    title="Compare Drafts Side-by-Side"
-                  >
-                    Compare
-                  </button>
-                )}
-              </div>
-            )}
-
             <button
+              type="button"
               onClick={() => setIsGuideOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
               <BookOpen className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
               <span className="hidden sm:inline">Guide</span>
             </button>
             <button
+              type="button"
               onClick={() => setIsHistoryOpen(!isHistoryOpen)}
-              className="px-3.5 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Layers className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
-              <span>History {history.length > 0 && `(${history.length})`}</span>
+              <span className="tabular-nums">History {history.length > 0 && `(${history.length})`}</span>
             </button>
           </div>
         </div>
       </nav>
 
       <main className="max-w-7xl mx-auto px-6 py-12">
-        {isGuideOpen && (
-          <div key="guide-modal" className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/75 backdrop-blur-sm overflow-y-auto">
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Resume Formatting Protocol"
-              className="max-w-4xl w-full bg-white dark:bg-[#111116] rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-8 md:p-12 space-y-8 my-auto"
-            >
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h3 className="text-3xl font-black text-zinc-950 dark:text-white font-display uppercase tracking-tighter mb-2">
-                      Resume Formatting Protocol
-                    </h3>
-                    <p className="text-zinc-500 dark:text-zinc-400 text-sm font-bold uppercase tracking-[0.2em]">
-                      Best Practices for ATS & Human Readability
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setIsGuideOpen(false)}
-                    aria-label="Close Formatting Guide"
-                    className="h-10 w-10 bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-full flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
-                  >
-                    <XCircle className="h-5 w-5" />
-                  </button>
-                </div>
-
-                <div className="grid md:grid-cols-2 gap-8 h-[60vh] overflow-y-auto pr-4">
-                  {/* Typography & Spacing */}
-                  <div className="space-y-6">
-                    <div className="p-6 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 rounded-2xl">
-                      <div className="flex items-center gap-3 mb-4">
-                        <div className="h-8 w-8 bg-violet-500/10 border border-violet-500/25 rounded-lg flex items-center justify-center text-violet-700 dark:text-violet-400">
-                          <FileText className="h-4 w-4" />
-                        </div>
-                        <h4 className="text-sm font-black text-zinc-950 dark:text-white uppercase tracking-widest">
-                          Typography & Layout
-                        </h4>
-                      </div>
-                      <div className="space-y-4 text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                        <div>
-                          <strong className="text-zinc-950 dark:text-white block mb-1">
-                            Fonts:
-                          </strong>{" "}
-                          Avoid complex serif fonts. Stick to clean, modern
-                          sans-serif fonts like{" "}
-                          <strong>
-                            Helvetica, Arial, Calibri, or Roboto
-                          </strong>
-                          . Size should be <strong>10-12pt</strong> for body,
-                          and <strong>14-16pt</strong> for headers.
-                        </div>
-                        <div>
-                          <strong className="text-zinc-950 dark:text-white block mb-1">
-                            Margins:
-                          </strong>{" "}
-                          Maintain <strong>0.5 to 1-inch margins</strong> on all
-                          sides to ensure it prints well and provides enough
-                          whitespace.
-                        </div>
-                        <div>
-                          <strong className="text-zinc-950 dark:text-white block mb-1">
-                            Formats:
-                          </strong>{" "}
-                          Always export to <strong>PDF</strong>. Word documents
-                          (.docx) can break formatting depending on the ATS or
-                          the recruiter's system.
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Section Structuring */}
-                    <div className="p-6 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 rounded-2xl">
-                      <div className="flex items-center gap-3 mb-4">
-                        <div className="h-8 w-8 bg-purple-500/10 border border-purple-500/25 rounded-lg flex items-center justify-center text-purple-700 dark:text-purple-400">
-                          <Layout className="h-4 w-4" />
-                        </div>
-                        <h4 className="text-sm font-black text-zinc-950 dark:text-white uppercase tracking-widest">
-                          Section Structuring
-                        </h4>
-                      </div>
-                      <div className="space-y-4 text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                        <div>
-                          <strong className="text-zinc-950 dark:text-white">
-                            1. Contact Header:
-                          </strong>{" "}
-                          Name, Phone, Email, Location, LinkedIn/Portfolio. (No
-                          photos or exact street addresses).
-                        </div>
-                        <div>
-                          <strong className="text-zinc-950 dark:text-white">
-                            2. Professional Summary:
-                          </strong>{" "}
-                          2-3 sentences targeting the specific role. No
-                          objective statements.
-                        </div>
-                        <div>
-                          <strong className="text-zinc-950 dark:text-white">3. Experience:</strong>{" "}
-                          Reverse-chronological order. Use 3-5 bullet points per
-                          role focusing on impact.
-                        </div>
-                        <div>
-                          <strong className="text-zinc-950 dark:text-white">4. Skills:</strong>{" "}
-                          Group by category (e.g., Languages, Frameworks,
-                          Tools). Keep it scannable.
-                        </div>
-                        <div>
-                          <strong className="text-zinc-950 dark:text-white">5. Education:</strong>{" "}
-                          Degree, Major, Institution, Year (Optional if 5+ years
-                          exp).
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Bullet Points & Visual Example */}
-                  <div className="space-y-6">
-                    <div className="p-6 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 rounded-2xl">
-                      <div className="flex items-center gap-3 mb-4">
-                        <div className="h-8 w-8 bg-violet-500/10 border border-violet-500/25 rounded-lg flex items-center justify-center text-violet-700 dark:text-violet-400">
-                          <Zap className="h-4 w-4" />
-                        </div>
-                        <h4 className="text-sm font-black text-zinc-950 dark:text-white uppercase tracking-widest">
-                          The XYZ Formula
-                        </h4>
-                      </div>
-                      <p className="text-xs text-zinc-600 dark:text-zinc-300 mb-4 leading-relaxed">
-                        Executive recruiters recommend the{" "}
-                        <strong>XYZ formula</strong> for achievements:
-                        "Accomplished [X] as measured by [Y], by doing [Z]."
-                      </p>
-
-                      <div className="space-y-3">
-                        <div className="p-3 bg-rose-500/5 border-l-2 border-rose-500 text-xs rounded-r-lg">
-                          <span className="text-rose-700 dark:text-rose-400 font-bold uppercase text-[10px] block mb-1">
-                            Weak Example
-                          </span>
-                          <span className="text-zinc-500 dark:text-zinc-400 line-through">
-                            Helped increase sales for the company.
-                          </span>
-                        </div>
-                        <div className="p-3 bg-violet-500/10 border-l-2 border-violet-600 text-xs text-zinc-900 dark:text-zinc-200 rounded-r-lg">
-                          <span className="text-violet-700 dark:text-violet-400 font-bold uppercase text-[10px] block mb-1">
-                            Executive Example
-                          </span>
-                          "Grew Q3 revenue by 24% ($1.2M) mapping new sales
-                          territories and introducing a CRM automation
-                          pipeline."
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="p-6 bg-violet-500/5 border border-violet-500/25 rounded-2xl">
-                      <div className="flex items-center gap-3 mb-4">
-                        <div className="h-8 w-8 bg-violet-500/15 rounded-lg flex items-center justify-center text-violet-700 dark:text-violet-400">
-                          <Target className="h-4 w-4" />
-                        </div>
-                        <h4 className="text-sm font-black text-violet-700 dark:text-violet-300 uppercase tracking-widest">
-                          ATS Anti-Patterns
-                        </h4>
-                      </div>
-                      <ul className="text-xs text-zinc-700 dark:text-zinc-300 space-y-3">
-                        <li className="flex gap-2">
-                          <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
-                          <span>
-                            <strong>2-Column Layouts:</strong> Many ATS parse
-                            left-to-right, completely scrambling two-column
-                            designs.
-                          </span>
-                        </li>
-                        <li className="flex gap-2">
-                          <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
-                          <span>
-                            <strong>Tables & Graphics:</strong> Exclude images,
-                            complex tables, progress bars, or skill rating
-                            circles.
-                          </span>
-                        </li>
-                        <li className="flex gap-2">
-                          <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
-                          <span>
-                            <strong>Headers/Footers:</strong> Don't put contact
-                            info in the document header/footer; some parsers
-                            ignore them.
-                          </span>
-                        </li>
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+        <AtsGuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
 
           {isLinkedInModalOpen && (
             <div key="linkedin-post-modal" className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/75 backdrop-blur-sm">
@@ -3023,172 +1847,26 @@ export default function App() {
             </div>
           )}
 
-          {isHistoryOpen && (
-            <div
-              key="history-drawer"
-              className="fixed inset-y-0 right-0 w-96 bg-white/95 dark:bg-[#09090b]/95 backdrop-blur-3xl border-l border-zinc-200 dark:border-zinc-800 z-[60] shadow-2xl p-6 overflow-y-auto"
-            >
-              <div className="flex items-center justify-between mb-6">
-                <h3 className="text-sm font-black text-zinc-950 dark:text-white uppercase tracking-widest flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-violet-600 dark:text-violet-400" />
-                  Analysis Archive
-                </h3>
-                <button
-                  onClick={() => setIsHistoryOpen(false)}
-                  className="text-zinc-500 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              {result && (
-                <button
-                  onClick={() => takeSnapshot()}
-                  className="w-full mb-6 py-2.5 px-3 rounded-xl bg-violet-700 hover:bg-violet-600 text-white font-extrabold text-xs uppercase tracking-wider transition-colors duration-150 flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-                >
-                  <BookmarkPlus className="w-4 h-4" />
-                  Snapshot Current State
-                </button>
-              )}
-
-              {history.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-20 text-center text-zinc-500">
-                  <Info className="h-12 w-12 mb-4 opacity-25" />
-                  <p className="text-[10px] font-black uppercase tracking-widest">
-                    No archival data found
-                  </p>
-                </div>
-              ) : (
-                <div className="relative pl-6 space-y-6 before:absolute before:inset-y-0 before:left-[11px] before:w-px before:bg-gradient-to-b before:from-violet-600/50 before:to-transparent">
-                  {history.map((item, mapIdx) => (
-                    <div
-                      key={item.id + "-" + mapIdx}
-                      onClick={() => {
-                        restoreHistoryVersion(item);
-                        setIsHistoryOpen(false);
-                      }}
-                      className={`p-5 rounded-2xl border transition-all cursor-pointer group relative
-                        ${
-                          compareIds.includes(item.id)
-                            ? "bg-violet-500/10 border-violet-500/50"
-                            : "bg-zinc-50 dark:bg-zinc-900/60 border-zinc-200 dark:border-zinc-800 hover:border-violet-400/50"
-                        }`}
-                    >
-                      <div className="absolute left-[-29px] top-5 w-3 h-3 rounded-full bg-white dark:bg-[#09090b] border-2 border-violet-500/50 z-10 transition-colors group-hover:border-violet-500 group-hover:bg-violet-600"></div>
-
-                      <div className="flex justify-between items-start mb-2">
-                        <span className="text-[10px] font-bold text-zinc-500 uppercase">
-                          {new Date(item.date).toLocaleDateString()}
-                        </span>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setEditingVersionId(item.id);
-                              setEditVersionName(item.versionName || `Draft ${mapIdx + 1}`);
-                            }}
-                            className="h-6 w-6 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors flex items-center justify-center"
-                          >
-                            <Edit2 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            onClick={(e) => toggleCompare(item.id, e)}
-                            className={`h-6 w-6 rounded flex items-center justify-center transition-colors
-                              ${compareIds.includes(item.id) ? "bg-violet-600 text-white" : "bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white"}`}
-                          >
-                            <Target className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            onClick={(e) => deleteFromHistory(item.id, e)}
-                            className="h-6 w-6 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors flex items-center justify-center"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                      {editingVersionId === item.id ? (
-                        <div className="mb-2 flex items-center gap-2" onClick={e => e.stopPropagation()}>
-                          <input
-                            type="text"
-                            value={editVersionName}
-                            onChange={(e) => setEditVersionName(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') renameHistoryItem(item.id, editVersionName);
-                              if (e.key === 'Escape') setEditingVersionId(null);
-                            }}
-                            className="bg-white dark:bg-zinc-950 border border-violet-500/50 rounded px-2 py-1 text-xs text-zinc-950 dark:text-white outline-none w-full"
-                            autoFocus
-                          />
-                          <button onClick={() => renameHistoryItem(item.id, editVersionName)} className="text-violet-600 dark:text-violet-400 p-1 hover:bg-zinc-200 dark:hover:bg-zinc-800 rounded">
-                            <Check className="h-3 w-3" />
-                          </button>
-                        </div>
-                      ) : (
-                        <p className="text-sm font-black text-zinc-950 dark:text-white truncate mb-2">
-                          {item.versionName ? `${item.versionName} (${item.fileName})` : item.fileName}
-                        </p>
-                      )}
-                      <div className="flex items-center gap-4">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-bold text-violet-700 dark:text-violet-400 font-mono tabular-nums">
-                            {item.result.overallScore}%
-                          </span>
-                          <span className="text-[9px] font-bold text-zinc-500 uppercase">
-                            Match
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-bold text-purple-700 dark:text-purple-400 font-mono tabular-nums">
-                            {item.result.skillsMatch}%
-                          </span>
-                          <span className="text-[9px] font-bold text-zinc-500 uppercase">
-                            Skills
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 mt-3 pt-2.5 border-t border-zinc-200 dark:border-zinc-800">
-                        <span className="text-[9px] font-bold text-violet-700 dark:text-violet-300 bg-violet-500/10 border border-violet-500/20 px-2 py-0.5 rounded flex items-center gap-1">
-                          <StickyNote className="w-2.5 h-2.5" /> {item.stickyNotes?.length || 0} Notes
-                        </span>
-                        <span className="text-[9px] font-bold text-purple-700 dark:text-purple-300 bg-purple-500/10 border border-purple-500/20 px-2 py-0.5 rounded flex items-center gap-1">
-                          <Highlighter className="w-2.5 h-2.5" /> {item.highlights?.length || 0} Highlights
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {compareIds.length >= 2 ? (
-                <div className="sticky bottom-0 left-0 right-0 pt-6 mt-6 border-t border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-[#09090b]/95">
-                  <button
-                    onClick={() => {
-                      setIsComparisonModalOpen(true);
-                      setIsHistoryOpen(false);
-                    }}
-                    className="w-full btn-primary py-3.5 text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Layers className="w-4 h-4" />
-                    <span>Compare {compareIds.length} Selected Versions</span>
-                  </button>
-                </div>
-              ) : history.length >= 2 ? (
-                <div className="sticky bottom-0 left-0 right-0 pt-6 mt-6 border-t border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-[#09090b]/95">
-                  <button
-                    onClick={() => {
-                      setIsComparisonModalOpen(true);
-                      setIsHistoryOpen(false);
-                    }}
-                    className="w-full py-3 px-4 rounded-xl bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-violet-700 dark:text-violet-300 text-xs font-bold flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
-                  >
-                    <Layers className="w-4 h-4" />
-                    <span>Side-by-Side Version Comparison</span>
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          )}
+          <SessionHistoryDrawer
+            isOpen={isHistoryOpen}
+            onClose={() => setIsHistoryOpen(false)}
+            hasActiveResult={Boolean(result)}
+            history={history}
+            compareIds={compareIds}
+            editingVersionId={editingVersionId}
+            editVersionName={editVersionName}
+            onSetEditingVersionId={setEditingVersionId}
+            onSetEditVersionName={setEditVersionName}
+            onRenameItem={renameHistoryItem}
+            onTakeSnapshot={() => takeSnapshot()}
+            onRestoreVersion={(item) => restoreHistoryVersion(item)}
+            onToggleCompare={toggleCompare}
+            onDeleteItem={deleteFromHistory}
+            onOpenComparisonModal={() => {
+              setIsComparisonModalOpen(true);
+              setIsHistoryOpen(false);
+            }}
+          />
 
           {compareIds.length >= 2 && !result && (
             <div
@@ -3387,35 +2065,28 @@ export default function App() {
               className="max-w-4xl mx-auto"
             >
               {/* Hero Section */}
-              <div className="text-center mb-16 relative">
-                <h2 className="text-5xl md:text-[4.5rem] lg:text-[5.5rem] font-black font-display text-transparent bg-clip-text bg-gradient-to-b from-zinc-950 to-zinc-700 dark:from-white dark:to-zinc-300 mb-8 tracking-tighter leading-[1.05]">
-                  Dominate the Executive Search.
-                  <br />
-                  <span className="glow-text-accent relative inline-block mt-2">
-                    Secure Your Next Leadership Role.
-                    <div className="absolute -bottom-2 left-0 right-0 h-[3px] bg-gradient-to-r from-transparent via-purple-700 to-transparent opacity-60" />
-                  </span>
+              <div className="text-center mb-10 relative">
+                <h2 className="text-4xl md:text-5xl font-black font-display text-zinc-950 dark:text-white mb-4 tracking-tight leading-[1.08]">
+                  Resume Diagnostics &{" "}
+                  <span className="glow-text-accent">ATS Alignment</span>
                 </h2>
-                <p className="text-zinc-600 dark:text-zinc-400 text-lg md:text-xl max-w-3xl mx-auto font-medium leading-relaxed tracking-wide">
-                  Upload your executive brief and target mandate. Our AI
-                  assesses your strategic positioning against top-tier search firm
-                  criteria, identifies critical capability gaps, and provides
-                  board-ready narrative recommendations to solidify your candidacy.
+                <p className="text-zinc-600 dark:text-zinc-400 text-sm md:text-base max-w-2xl mx-auto font-medium leading-relaxed">
+                  Upload or paste your resume alongside a target job description to get an exact ATS score, missing skill breakdown, and one-click bullet fixes.
                 </p>
 
-                {/* Floating 'Verify with LinkedIn' Action Badge (Pre-Upload Instant Trigger) */}
-                <div className="mt-8 flex justify-center">
+                {/* Optional LinkedIn Verification Shortcut */}
+                <div className="mt-5 flex justify-center">
                   <button
                     id="hero-verify-linkedin-badge"
                     type="button"
                     onClick={() => setIsLinkedInVerificationModalOpen(true)}
-                    className="group inline-flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-2.5 min-h-[44px] max-w-full rounded-full bg-white/95 dark:bg-[#111116]/95 border border-zinc-200 dark:border-zinc-800 hover:border-purple-700/60 dark:hover:border-purple-400/70 shadow-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-700 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950"
+                    className="group inline-flex items-center gap-2.5 px-4 py-2 min-h-[40px] max-w-full rounded-xl bg-white/95 dark:bg-[#111116]/95 border border-zinc-200 dark:border-zinc-800 hover:border-purple-700/60 dark:hover:border-purple-400/70 shadow-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-700 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950"
                     title="Verify your LinkedIn profile before uploading a resume (optional)"
                   >
-                    <span className="w-7 h-7 rounded-full bg-purple-700/10 dark:bg-purple-500/20 flex items-center justify-center text-purple-800 dark:text-purple-300 shrink-0">
+                    <span className="w-6 h-6 rounded-lg bg-purple-700/10 dark:bg-purple-500/20 flex items-center justify-center text-purple-800 dark:text-purple-300 shrink-0">
                       <svg
-                        width="15"
-                        height="15"
+                        width="14"
+                        height="14"
                         viewBox="0 0 24 24"
                         fill="currentColor"
                         aria-hidden="true"
@@ -3425,18 +2096,15 @@ export default function App() {
                     </span>
 
                     <span className="text-xs font-extrabold tracking-wide text-zinc-950 dark:text-white group-hover:text-purple-800 dark:group-hover:text-purple-300 transition-colors duration-150">
-                      Verify with LinkedIn
+                      Verify LinkedIn Profile
                     </span>
 
                     <span aria-hidden="true" className="h-4 w-px bg-zinc-200 dark:bg-zinc-700" />
 
                     <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-                      <ShieldCheck className="w-4 h-4 text-purple-800 dark:text-purple-400 shrink-0" />
+                      <ShieldCheck className="w-3.5 h-3.5 text-purple-800 dark:text-purple-400 shrink-0" />
                       <span className="text-xs font-black text-purple-800 dark:text-purple-300">
-                        {linkedInTrustScore !== null ? `${linkedInTrustScore}%` : "Verify Profile"}
-                      </span>
-                      <span className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
-                        {linkedInTrustScore !== null ? "Verified Trust" : "Optional Check"}
+                        {linkedInTrustScore !== null ? `${linkedInTrustScore}%` : "Optional"}
                       </span>
                     </span>
 
@@ -3445,97 +2113,150 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Upload Interface */}
-              <div className="grid md:grid-cols-2 gap-8">
+              {/* Upload / Paste Workspace */}
+              <div className="grid md:grid-cols-2 gap-6">
                 <GlassCard delay={0.1}>
-                  <div className="flex items-center justify-between mb-6">
+                  <div className="flex items-center justify-between gap-2 mb-5">
                     <h3 className="text-sm font-black text-zinc-950 dark:text-white uppercase tracking-widest flex items-center gap-2">
                       <Layers className="h-4 w-4 text-purple-800 dark:text-purple-400" />
-                      Resume Upload
+                      Resume Input
                     </h3>
-                  </div>
-                  <div
-                    {...(getRootProps() as any)}
-                    className={`group relative rounded-2xl transition-colors duration-150 cursor-pointer text-center h-[14rem] flex flex-col items-center justify-center overflow-hidden
-                      ${isDragReject ? "bg-rose-500/10 border-rose-500/50" : isDragActive ? "bg-purple-500/10 border-purple-500/50" : "bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-900/50 dark:hover:bg-zinc-900"}`}
-                  >
-                    <div
-                      className="absolute inset-0 border-2 border-dashed rounded-2xl opacity-60 transition-colors duration-150 group-hover:border-purple-700/60"
-                      style={{
-                        borderColor: isDragReject
-                          ? "#e11d48"
-                          : isDragActive
-                            ? "#7e22ce"
-                            : currentTheme === "figma-dark" || currentTheme === "quantum-5026"
-                              ? "rgba(255,255,255,0.18)"
-                              : "rgba(113,113,122,0.38)",
-                      }}
-                    />
-                    <input {...getInputProps()} />
-
-                    <div className="absolute top-0 right-0 p-4 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                      <ShieldCheck className="h-4 w-4 text-zinc-500" />
+                    <div className="flex items-center p-1 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setResumeInputMode("file")}
+                        className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                          resumeInputMode === "file"
+                            ? "bg-white dark:bg-zinc-950 text-violet-700 dark:text-violet-300 shadow-sm"
+                            : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
+                        }`}
+                      >
+                        Upload File
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setResumeInputMode("paste")}
+                        className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                          resumeInputMode === "paste"
+                            ? "bg-white dark:bg-zinc-950 text-violet-700 dark:text-violet-300 shadow-sm"
+                            : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
+                        }`}
+                      >
+                        Paste Text
+                      </button>
                     </div>
+                  </div>
 
-                    <div className="flex flex-col items-center gap-4 relative z-10 transition-transform duration-300 group-hover:-translate-y-1">
-                      <div className="h-16 w-16 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center border border-zinc-200 dark:border-zinc-700 shadow-sm relative z-10">
-                        {isDragReject ? (
-                          <AlertCircle className="h-7 w-7 transition-colors duration-300 text-rose-600 dark:text-rose-400" />
-                        ) : (
-                          <Upload
-                            className={`h-7 w-7 transition-colors duration-300 ${isDragActive ? "text-violet-600 dark:text-violet-400" : "text-zinc-600 dark:text-zinc-400 group-hover:text-violet-700 dark:group-hover:text-violet-300"}`}
-                          />
+                  {resumeInputMode === "paste" ? (
+                    <div className="relative">
+                      <textarea
+                        value={pastedResumeText}
+                        onChange={(e) => {
+                          setPastedResumeText(e.target.value);
+                          if (file && file.name === "Pasted_Resume.txt") {
+                            setFile(null);
+                          }
+                        }}
+                        placeholder="Paste your plain-text resume here (Summary, Experience, Skills, Education)..."
+                        className="w-full h-[14rem] bg-zinc-50 dark:bg-[#0D0D12] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-violet-600 focus:ring-1 focus:ring-violet-600 transition-all resize-none font-medium leading-relaxed custom-scrollbar"
+                      />
+                      <div className="mt-2 flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <span className="font-mono tabular-nums">
+                          {pastedResumeText.trim() ? `${pastedResumeText.trim().length} chars` : "Ready for text input"}
+                        </span>
+                        {pastedResumeText.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPastedResumeText("");
+                              if (file && file.name === "Pasted_Resume.txt") setFile(null);
+                            }}
+                            className="text-rose-600 dark:text-rose-400 hover:underline font-bold cursor-pointer"
+                          >
+                            Clear text
+                          </button>
                         )}
                       </div>
-
-                      {file ? (
-                        <div className="space-y-1.5 px-6">
-                          <p className="text-violet-700 dark:text-violet-300 font-black text-sm uppercase tracking-tight truncate max-w-[250px]">
-                            {file.name}
-                          </p>
-                          <div className="flex items-center justify-center gap-2">
-                            <div className="w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400" />
-                            <p className="text-zinc-500 dark:text-zinc-400 text-[9px] font-black uppercase tracking-[0.2em]">
-                              Ready For Analysis
-                            </p>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="space-y-4">
-                          <p
-                            className={`font-black text-[13px] uppercase tracking-widest transition-colors ${isDragReject ? "text-rose-600 dark:text-rose-400" : "text-zinc-800 dark:text-zinc-200"}`}
-                          >
-                            {isDragReject
-                              ? "Unsupported Format"
-                              : "Drag & Drop Executive Brief Here"}
-                          </p>
-                          <div className="flex items-center justify-center gap-4 text-zinc-500">
-                            <div className="flex flex-col items-center gap-1.5 opacity-60 group-hover:opacity-100 transition-opacity">
-                              <FileText className="h-4 w-4" />
-                              <span className="text-[9px] font-black tracking-widest uppercase">
-                                PDF
-                              </span>
-                            </div>
-                            <div className="flex flex-col items-center gap-1.5 opacity-60 group-hover:opacity-100 transition-opacity">
-                              <FileText className="h-4 w-4" />
-                              <span className="text-[9px] font-black tracking-widest uppercase">
-                                DOCX
-                              </span>
-                            </div>
-                            <div className="flex flex-col items-center gap-1.5 opacity-60 group-hover:opacity-100 transition-opacity">
-                              <FileText className="h-4 w-4" />
-                              <span className="text-[9px] font-black tracking-widest uppercase">
-                                TXT
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      )}
                     </div>
-                  </div>
+                  ) : (
+                    <div
+                      {...(getRootProps() as any)}
+                      className={`group relative rounded-2xl transition-colors duration-150 cursor-pointer text-center h-[14rem] flex flex-col items-center justify-center overflow-hidden
+                        ${isDragReject ? "bg-rose-500/10 border-rose-500/50" : isDragActive ? "bg-purple-500/10 border-purple-500/50" : "bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-900/50 dark:hover:bg-zinc-900"}`}
+                    >
+                      <div
+                        className="absolute inset-0 border-2 border-dashed rounded-2xl opacity-60 transition-colors duration-150 group-hover:border-purple-700/60"
+                        style={{
+                          borderColor: isDragReject
+                            ? "#e11d48"
+                            : isDragActive
+                              ? "#7e22ce"
+                              : currentTheme === "figma-dark"
+                                ? "rgba(255,255,255,0.18)"
+                                : "rgba(113,113,122,0.38)",
+                        }}
+                      />
+                      <input {...getInputProps()} />
+
+                      <div className="absolute top-0 right-0 p-4 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                        <ShieldCheck className="h-4 w-4 text-zinc-500" />
+                      </div>
+
+                      <div className="flex flex-col items-center gap-4 relative z-10 transition-transform duration-300 group-hover:-translate-y-1">
+                        <div className="h-14 w-14 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center border border-zinc-200 dark:border-zinc-700 shadow-sm relative z-10">
+                          {isDragReject ? (
+                            <AlertCircle className="h-6 w-6 transition-colors duration-300 text-rose-600 dark:text-rose-400" />
+                          ) : (
+                            <Upload
+                              className={`h-6 w-6 transition-colors duration-300 ${isDragActive ? "text-violet-600 dark:text-violet-400" : "text-zinc-600 dark:text-zinc-400 group-hover:text-violet-700 dark:group-hover:text-violet-300"}`}
+                            />
+                          )}
+                        </div>
+
+                        {file ? (
+                          <div className="space-y-1.5 px-6">
+                            <p className="text-violet-700 dark:text-violet-300 font-black text-sm uppercase tracking-tight truncate max-w-[250px]">
+                              {file.name}
+                            </p>
+                            <div className="flex items-center justify-center gap-2">
+                              <div className="w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400" />
+                              <p className="text-zinc-500 dark:text-zinc-400 text-[9px] font-black uppercase tracking-[0.2em]">
+                                Ready For Analysis
+                              </p>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-3">
+                            <p
+                              className={`font-black text-[13px] uppercase tracking-widest transition-colors ${isDragReject ? "text-rose-600 dark:text-rose-400" : "text-zinc-800 dark:text-zinc-200"}`}
+                            >
+                              {isDragReject
+                                ? "Unsupported Format"
+                                : "Drop Resume PDF, DOCX, or TXT"}
+                            </p>
+                            <div className="flex items-center justify-center gap-4 text-zinc-500">
+                              <div className="flex flex-col items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
+                                <FileText className="h-4 w-4" />
+                                <span className="text-[9px] font-black tracking-widest uppercase">PDF</span>
+                              </div>
+                              <div className="flex flex-col items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
+                                <FileText className="h-4 w-4" />
+                                <span className="text-[9px] font-black tracking-widest uppercase">DOCX</span>
+                              </div>
+                              <div className="flex flex-col items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
+                                <FileText className="h-4 w-4" />
+                                <span className="text-[9px] font-black tracking-widest uppercase">TXT</span>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="flex justify-center mt-3">
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         // Creating a mock sample file
@@ -3813,38 +2534,48 @@ AWS Certified Solutions Architect – Associate (2022)`;
                 </GlassCard>
 
                 <GlassCard delay={0.2}>
-                  <div className="flex items-center justify-between mb-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <h3 className="text-sm font-black text-zinc-950 dark:text-white uppercase tracking-widest flex items-center gap-2">
                       <Target className="h-4 w-4 text-violet-600 dark:text-violet-400" />
-                      Match Context
+                      Target Role & JD
                     </h3>
-                    <button
-                      onClick={() => setJobDescription(`Chief Executive Officer (CEO) / Managing Director
-
-Company: Global Innovations Inc.
-Location: San Francisco, CA (Hybrid)
-
-About the Role:
-We are seeking a visionary Chief Executive Officer to lead our organization into its next phase of rapid growth and international expansion. The ideal candidate will have a proven track record of driving strategic initiatives, scaling operations, and fostering a high-performance culture.
-
-Key Responsibilities:
-- Lead the development and execution of the company's long-term strategy, aligning with the board's vision to drive revenue growth and market expansion.
-- Oversee all operations and business activities to ensure they produce the desired results and are consistent with the overall strategy.
-- Build, mentor, and inspire a world-class executive team, fostering a culture of innovation, accountability, and inclusivity.
-- Drive key strategic partnerships and represent the company to stakeholders, investors, and the public.
-- Manage financial performance, ensuring sustainable profitability and optimal capital allocation.
-
-Qualifications:
-- 15+ years of progressive leadership experience, with at least 5 years in a C-level or GM role within the technology or manufacturing sector.
-- Demonstrated success in scaling a business from $50M to $250M+ in revenue.
-- Exceptional strategic thinking, financial acumen, and operational expertise.
-- Strong communication and interpersonal skills, with the ability to influence and align diverse stakeholders.
-- MBA or equivalent advanced degree preferred.`)}
-                      className="text-[10px] font-black uppercase tracking-widest text-violet-700 dark:text-violet-300 hover:text-violet-900 dark:hover:text-white transition-colors flex items-center gap-1 bg-violet-500/10 px-3 py-1.5 rounded-lg border border-violet-500/25 hover:bg-violet-500/20 cursor-pointer"
-                    >
-                      <Zap className="h-3 w-3" /> Quick Fill
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {jobDescription.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setJobDescription("")}
+                          className="text-[10px] font-bold text-zinc-500 hover:text-zinc-900 dark:hover:text-white px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-800 transition-colors cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setJobDescription(ROLE_PRESETS[0].jd)}
+                        className="text-[10px] font-black uppercase tracking-widest text-violet-700 dark:text-violet-300 hover:text-violet-900 dark:hover:text-white transition-colors flex items-center gap-1 bg-violet-500/10 px-3 py-1.5 rounded-lg border border-violet-500/25 hover:bg-violet-500/20 cursor-pointer"
+                      >
+                        <Zap className="h-3 w-3" /> Quick Fill
+                      </button>
+                    </div>
                   </div>
+
+                  {/* 1-Click Role Presets */}
+                  <div className="flex flex-wrap items-center gap-1.5 mb-3">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mr-1">
+                      Presets:
+                    </span>
+                    {ROLE_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setJobDescription(preset.jd)}
+                        className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 hover:bg-violet-500/15 border border-zinc-200 dark:border-zinc-800 hover:border-violet-500/35 text-[11px] font-bold text-zinc-700 dark:text-zinc-300 hover:text-violet-800 dark:hover:text-violet-300 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+
                   <div className="relative group">
                     <textarea
                       value={jobDescription}
@@ -3853,10 +2584,10 @@ Qualifications:
                         e.target.style.height = "inherit";
                         e.target.style.height = `${e.target.scrollHeight}px`;
                       }}
-                      placeholder="Paste the target job requirements to calibrate the intelligence engine..."
-                      className="w-full min-h-[14rem] max-h-[30rem] bg-zinc-50 dark:bg-[#0D0D12] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-violet-600 focus:ring-1 focus:ring-violet-600 transition-all resize-y font-medium leading-relaxed custom-scrollbar relative z-10 shadow-inner"
+                      placeholder="Paste the target job description to calibrate keywords and skill benchmarks..."
+                      className="w-full min-h-[12rem] max-h-[30rem] bg-zinc-50 dark:bg-[#0D0D12] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-violet-600 focus:ring-1 focus:ring-violet-600 transition-all resize-y font-medium leading-relaxed custom-scrollbar relative z-10 shadow-inner"
                     />
-                    <div className="absolute bottom-4 right-4 text-[9px] font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400 pointer-events-none z-20 bg-zinc-100/90 dark:bg-zinc-900/90 px-2 py-1 rounded border border-zinc-200 dark:border-zinc-800">
+                    <div className="absolute bottom-3.5 right-4 text-[9px] font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400 pointer-events-none z-20 bg-zinc-100/90 dark:bg-zinc-900/90 px-2 py-1 rounded border border-zinc-200 dark:border-zinc-800">
                       {jobDescription.length > 0
                         ? `${jobDescription.length} chars`
                         : "Optional Context"}
@@ -3866,1169 +2597,32 @@ Qualifications:
               </div>
 
               {file && file.type === "application/pdf" && (
-                <div className="mt-8 flex justify-center" id="pdf-viewer-container">
-                  <GlassCard className="w-full relative flex flex-col items-center">
-                    <div className="flex flex-col w-full mb-6">
-                      <div className="flex items-center justify-between w-full">
-                        <h3 className="text-sm font-black text-zinc-950 dark:text-white uppercase tracking-widest flex items-center gap-2 flex-wrap">
-                          <FileText className="h-4 w-4 text-violet-600 dark:text-violet-400" />
-                          Document Preview
-                          <div className="ml-4 flex items-center bg-zinc-100 dark:bg-zinc-900 p-1 rounded-lg border border-zinc-200 dark:border-zinc-800 gap-1 flex-wrap">
-                            <button
-                              onClick={() => setAnnotationMode("sticky")}
-                              className={`px-3 py-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider rounded-md transition-all cursor-pointer ${annotationMode === "sticky" ? "bg-violet-600/20 text-violet-800 dark:text-violet-300 border border-violet-500/40" : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/70 dark:hover:bg-white/5 hover:text-zinc-950 dark:hover:text-white"}`}
-                            >
-                              <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                width="12"
-                                height="12"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              >
-                                <path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z" />
-                                <path d="M15 3v6h6" />
-                              </svg>
-                              Sticky Notes
-                            </button>
-                            <button
-                              onClick={() => setAnnotationMode("highlight")}
-                              className={`px-3 py-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider rounded-md transition-all cursor-pointer ${annotationMode === "highlight" ? "bg-violet-600/20 text-violet-800 dark:text-violet-300 border border-violet-500/40" : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/70 dark:hover:bg-white/5 hover:text-zinc-950 dark:hover:text-white"}`}
-                            >
-                              <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                width="12"
-                                height="12"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              >
-                                <path d="m9 11-6 6v3h9l3-3" />
-                                <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
-                              </svg>
-                              Highlight Tool
-                            </button>
-                            <button
-                              onClick={() => setAnnotationMode("batch")}
-                              className={`px-3 py-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider rounded-md transition-all cursor-pointer ${annotationMode === "batch" ? "bg-purple-600/20 text-purple-800 dark:text-purple-300 border border-purple-500/40" : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/70 dark:hover:bg-white/5 hover:text-zinc-950 dark:hover:text-white"}`}
-                            >
-                              <Wand2 className="w-3 h-3 text-purple-600 dark:text-purple-400" />
-                              Batch Highlight
-                            </button>
-                            {annotationMode === "sticky" && (
-                              <div className="flex items-center gap-1.5 ml-2 pl-2 border-l border-zinc-200 dark:border-zinc-700">
-                                <span className="text-[9px] text-violet-700 dark:text-violet-300 font-extrabold uppercase tracking-wider hidden sm:inline">Default Note Color:</span>
-                                {Object.entries(STICKY_COLOR_CONFIG).map(([ckey, cval]) => (
-                                  <button
-                                    key={`sticky-color-${ckey}`}
-                                    onClick={() => setDefaultStickyColor(ckey)}
-                                    className={`w-4 h-4 rounded-full border border-zinc-400/50 dark:border-white/30 transition-all cursor-pointer ${
-                                      defaultStickyColor === ckey
-                                        ? "scale-125 ring-2 ring-violet-500"
-                                        : "opacity-60 hover:opacity-100 hover:scale-110"
-                                    }`}
-                                    style={{ backgroundColor: cval.dotColor }}
-                                    title={`New Sticky Note: ${cval.label}`}
-                                  />
-                                ))}
-                              </div>
-                            )}
-                            {annotationMode === "highlight" && (
-                              <div className="flex items-center gap-1 ml-2 pl-2 border-l border-zinc-200 dark:border-zinc-700">
-                                {[
-                                  "rgba(126, 34, 206, 0.35)",
-                                  "rgba(168, 85, 247, 0.35)",
-                                  "rgba(76, 29, 149, 0.32)",
-                                  "rgba(225, 29, 72, 0.32)",
-                                ].map((color) => (
-                                  <button
-                                    key={`pal-color-${color}`}
-                                    onClick={() => setHighlightColor(color)}
-                                    className={`w-4 h-4 rounded-full border border-zinc-400/40 dark:border-white/20 transition-transform cursor-pointer ${highlightColor === color ? "scale-125 ring-1 ring-violet-500" : "hover:scale-110"}`}
-                                    style={{ backgroundColor: color }}
-                                  />
-                                ))}
-                              </div>
-                            )}
-                            <div className="flex items-center gap-2 ml-4 pl-4 border-l border-zinc-200 dark:border-zinc-700">
-                              <span className="text-[9px] text-zinc-500 font-bold uppercase tracking-widest hidden sm:inline">View Filters:</span>
-                              <button
-                                onClick={() => setVisibleStickyNotes(prev => !prev)}
-                                className={`p-1.5 rounded-md transition-colors cursor-pointer ${visibleStickyNotes ? "bg-violet-500/20 text-violet-700 dark:text-violet-300" : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300"}`}
-                                title="Toggle Sticky Notes"
-                              >
-                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z" /><path d="M15 3v6h6" /></svg>
-                              </button>
-                              <div className="flex items-center gap-1 ml-1 bg-zinc-200/70 dark:bg-white/5 rounded-md p-1">
-                                {[
-                                  "rgba(126, 34, 206, 0.35)",
-                                  "rgba(168, 85, 247, 0.35)",
-                                  "rgba(76, 29, 149, 0.32)",
-                                  "rgba(225, 29, 72, 0.32)",
-                                ].map((color) => {
-                                  const isVisible = visibleHighlightColors.includes(color);
-                                  return (
-                                    <button
-                                      key={`filter-${color}`}
-                                      onClick={() => setVisibleHighlightColors(prev => 
-                                        prev.includes(color) ? prev.filter(c => c !== color) : [...prev, color]
-                                      )}
-                                      className={`w-3.5 h-3.5 rounded-full border transition-all cursor-pointer ${isVisible ? "border-zinc-900 dark:border-white/70 scale-110" : "border-transparent opacity-30 hover:opacity-100"}`}
-                                      style={{ backgroundColor: color, color: color.replace(/0\.\d+\)$/, '1)') }}
-                                      title="Toggle Highlight Category"
-                                    />
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            {/* Search Bar in Document Viewer Toolbar */}
-                            <div className="flex items-center gap-2 ml-4 pl-4 border-l border-zinc-200 dark:border-zinc-700">
-                              <div className="relative flex items-center">
-                                <Search className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 absolute left-2.5 pointer-events-none" />
-                                <input
-                                  type="text"
-                                  placeholder="Search notes & summaries..."
-                                  value={sidebarSearch}
-                                  onChange={(e) => setSidebarSearch(e.target.value)}
-                                  className="bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg pl-8 pr-7 py-1 text-xs text-zinc-950 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-violet-600 w-36 sm:w-52 transition-all shadow-inner"
-                                />
-                                {sidebarSearch && (
-                                  <button
-                                    onClick={() => setSidebarSearch("")}
-                                    className="absolute right-2 text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
-                                    title="Clear Search"
-                                  >
-                                    <X className="w-3 h-3" />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                            
-                            <div className="ml-auto flex items-center gap-2 flex-wrap">
-                              <button
-                                onClick={() => takeSnapshot()}
-                                disabled={!result}
-                                className="px-3.5 py-1.5 flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-wider rounded-md text-violet-800 dark:text-violet-300 bg-violet-500/15 border border-violet-500/35 hover:bg-violet-500/25 hover:text-violet-950 dark:hover:text-white transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
-                                title="Snapshot current analysis, sticky notes, and highlights into sidebar archive"
-                              >
-                                <BookmarkPlus className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-                                <span>Snapshot Version</span>
-                              </button>
-
-                              <button
-                                onClick={exportAnnotatedPdf}
-                                disabled={isExportingPdf || !file}
-                                className="px-3.5 py-1.5 flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-wider rounded-md text-purple-800 dark:text-purple-300 bg-purple-500/15 border border-purple-500/35 hover:bg-purple-500/25 hover:text-purple-950 dark:hover:text-white transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                                title="Export PDF with sticky notes and highlights burnt into document"
-                              >
-                                {isExportingPdf ? (
-                                  <>
-                                    <div className="w-3.5 h-3.5 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />
-                                    <span>Exporting...</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Download className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
-                                    <span>Export Annotated PDF</span>
-                                  </>
-                                )}
-                              </button>
-
-                              <button
-                                onClick={exportStickyNotesSummary}
-                                disabled={stickyNotes.length === 0 && !Object.values(pageSummaries).some(s => s?.trim())}
-                                className="px-3 py-1.5 hidden sm:flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider rounded-md text-zinc-700 dark:text-zinc-200 bg-zinc-200/70 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-300 dark:hover:bg-zinc-700 transition-all shadow-sm disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-                                title="Export summary text file of all notes and page summaries"
-                              >
-                                <FileText className="h-3.5 w-3.5" /> Notes Summary ({stickyNotes.length + Object.values(pageSummaries).filter(s => s?.trim()).length})
-                              </button>
-
-                              {stickyNotes.length > 0 && (
-                                <div className="hidden lg:flex items-center gap-1">
-                                  {pendingNoteClear ? (
-                                    <div className="flex items-center gap-1 bg-rose-500/15 border border-rose-500/40 rounded-md px-2 py-1">
-                                      <span className="text-[10px] font-bold text-rose-700 dark:text-rose-200">
-                                        {pendingNoteClear === "page" ? `Clear Page ${pageNumber}?` : `Clear All (${stickyNotes.length})?`}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          if (pendingNoteClear === "page") {
-                                            setStickyNotes(prev => prev.filter(n => n.pageNumber !== pageNumber));
-                                          } else {
-                                            setStickyNotes([]);
-                                          }
-                                          setPendingNoteClear(null);
-                                        }}
-                                        className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold cursor-pointer"
-                                      >
-                                        Confirm
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setPendingNoteClear(null)}
-                                        className="px-1.5 py-0.5 rounded bg-zinc-700 hover:bg-zinc-600 text-white text-[10px] font-bold cursor-pointer"
-                                      >
-                                        Cancel
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const count = stickyNotes.filter(n => n.pageNumber === pageNumber).length;
-                                          if (count > 0) setPendingNoteClear("page");
-                                        }}
-                                        disabled={stickyNotes.filter(n => n.pageNumber === pageNumber).length === 0}
-                                        className="px-2.5 py-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider rounded-md text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/20 hover:bg-rose-500/20 hover:text-rose-700 dark:hover:text-rose-300 transition-all disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-                                        title={`Clear ${stickyNotes.filter(n => n.pageNumber === pageNumber).length} sticky note(s) on Page ${pageNumber}`}
-                                      >
-                                        <Trash2 className="h-3.5 w-3.5" /> Clear Page ({stickyNotes.filter(n => n.pageNumber === pageNumber).length})
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setPendingNoteClear("all")}
-                                        className="px-2.5 py-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider rounded-md text-rose-700 dark:text-rose-300 bg-rose-500/15 border border-rose-500/30 hover:bg-rose-500/25 hover:text-rose-950 dark:hover:text-white transition-all cursor-pointer"
-                                        title="Clear all sticky notes in current document"
-                                      >
-                                        <Trash2 className="h-3.5 w-3.5" /> Clear All ({stickyNotes.length})
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </h3>
-                        <div className="flex items-center gap-3">
-                          {/* Zoom Controls */}
-                          <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-1 rounded-lg shadow-sm">
-                            <button
-                              onClick={() => setPdfScale((prev) => Math.max(0.4, Math.round((prev - 0.1) * 10) / 10))}
-                              disabled={pdfScale <= 0.4}
-                              className="p-1 hover:bg-zinc-200 dark:hover:bg-white/10 rounded-md text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition-colors disabled:opacity-30 cursor-pointer"
-                              title="Zoom Out (-10%)"
-                            >
-                              <ZoomOut className="w-3.5 h-3.5" />
-                            </button>
-                            <span className="text-[10px] font-mono font-extrabold text-violet-700 dark:text-violet-300 px-1 min-w-[38px] text-center">
-                              {Math.round(pdfScale * 100)}%
-                            </span>
-                            <button
-                              onClick={() => setPdfScale((prev) => Math.min(2.0, Math.round((prev + 0.1) * 10) / 10))}
-                              disabled={pdfScale >= 2.0}
-                              className="p-1 hover:bg-zinc-200 dark:hover:bg-white/10 rounded-md text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition-colors disabled:opacity-30 cursor-pointer"
-                              title="Zoom In (+10%)"
-                            >
-                              <ZoomIn className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => setPdfScale(0.8)}
-                              className="p-1 hover:bg-zinc-200 dark:hover:bg-white/10 rounded-md text-zinc-500 dark:text-zinc-400 hover:text-violet-700 dark:hover:text-violet-300 transition-colors cursor-pointer"
-                              title="Reset Zoom (80%)"
-                            >
-                              <RotateCcw className="w-3 h-3" />
-                            </button>
-                          </div>
-
-                          {/* Page Nav */}
-                          {numPages && numPages > 1 && (
-                            <div className="flex items-center gap-1.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-1 rounded-lg">
-                              <button
-                                onClick={() =>
-                                  setPageNumber((p) => Math.max(1, p - 1))
-                                }
-                                disabled={pageNumber <= 1}
-                                className="w-6 h-6 flex items-center justify-center bg-white dark:bg-zinc-800 disabled:opacity-40 text-zinc-700 dark:text-zinc-300 rounded hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
-                                title="Previous Page"
-                              >
-                                <ChevronUp className="h-3.5 w-3.5" />
-                              </button>
-                              <span className="text-[10px] text-zinc-700 dark:text-zinc-300 font-bold tracking-wider px-1">
-                                {pageNumber} / {numPages}
-                              </span>
-                              <button
-                                onClick={() =>
-                                  setPageNumber((p) => Math.min(numPages, p + 1))
-                                }
-                                disabled={pageNumber >= numPages}
-                                className="w-6 h-6 flex items-center justify-center bg-white dark:bg-zinc-800 disabled:opacity-40 text-zinc-700 dark:text-zinc-300 rounded hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
-                                title="Next Page"
-                              >
-                                <ChevronDown className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Batch Keyword Highlighter Toolbar */}
-                      {(annotationMode === "batch" || activeBatchKeywords.length > 0) && (
-                        <div className="mt-4 p-4 rounded-xl bg-white dark:bg-[#111116] border border-purple-500/30 shadow-lg text-left no-pdf-scan animate-fadeIn">
-                          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-3">
-                            <div className="flex items-center gap-2">
-                              <Wand2 className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                              <span className="text-xs font-black text-zinc-950 dark:text-white uppercase tracking-wider">
-                                Batch Keyword Highlighter
-                              </span>
-                              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 font-medium hidden sm:inline">
-                                — Highlight all occurrences of any skill or keyword across the document
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              <div className="relative flex-1 sm:w-72">
-                                <input
-                                  type="text"
-                                  placeholder="Type skill to search & auto-suggest..."
-                                  value={batchInput}
-                                  onFocus={() => setIsBatchSuggestOpen(true)}
-                                  onChange={(e) => {
-                                    setBatchInput(e.target.value);
-                                    setIsBatchSuggestOpen(true);
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter" && batchInput.trim()) {
-                                      handleBatchHighlight(batchInput.trim());
-                                      setBatchInput("");
-                                      setIsBatchSuggestOpen(false);
-                                    }
-                                  }}
-                                  className="w-full bg-zinc-50 dark:bg-zinc-950 border border-purple-500/30 rounded-lg px-3 py-1.5 text-xs text-zinc-950 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
-                                />
-                                {batchInput && (
-                                  <button
-                                    onClick={() => {
-                                      setBatchInput("");
-                                      setIsBatchSuggestOpen(false);
-                                    }}
-                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
-                                  >
-                                    <X className="w-3 h-3" />
-                                  </button>
-                                )}
-
-                                {/* Auto-Suggestion Dropdown Menu */}
-                                {isBatchSuggestOpen && (
-                                  <div className="absolute z-50 left-0 right-0 top-full mt-2 p-3 bg-white dark:bg-zinc-900 border border-purple-500/40 rounded-xl shadow-2xl max-h-72 overflow-y-auto space-y-3">
-                                    <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-1.5">
-                                      <span className="text-[10px] font-black text-purple-700 dark:text-purple-300 uppercase tracking-widest flex items-center gap-1">
-                                        <Wand2 className="w-3 h-3 text-purple-600 dark:text-purple-400" /> Auto-Suggest ({result?.targetRole || "Active Industry"})
-                                      </span>
-                                      <button
-                                        onClick={() => setIsBatchSuggestOpen(false)}
-                                        className="text-zinc-500 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white text-[10px] cursor-pointer"
-                                      >
-                                        Close
-                                      </button>
-                                    </div>
-
-                                    {/* Missing JD Keywords */}
-                                    {result?.atsAnalysis?.jobKeywordsMissing &&
-                                      result.atsAnalysis.jobKeywordsMissing.length > 0 && (
-                                        <div>
-                                          <div className="text-[10px] font-extrabold text-rose-600 dark:text-rose-400 uppercase tracking-wider mb-1 flex items-center gap-1">
-                                            <Target className="w-3 h-3" /> Target Job Missing Keywords:
-                                          </div>
-                                          <div className="flex flex-wrap gap-1">
-                                            {result.atsAnalysis.jobKeywordsMissing
-                                              .filter(
-                                                (kw) =>
-                                                  !batchInput ||
-                                                  kw.toLowerCase().includes(batchInput.toLowerCase()),
-                                              )
-                                              .slice(0, 8)
-                                              .map((kw, kwIdx) => (
-                                                <button
-                                                  key={`suggest-missing-${kw}-${kwIdx}`}
-                                                  onClick={() => {
-                                                    handleBatchHighlight(
-                                                      kw,
-                                                      "rgba(225, 29, 72, 0.32)",
-                                                    );
-                                                    setBatchInput("");
-                                                    setIsBatchSuggestOpen(false);
-                                                  }}
-                                                  className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-[10px] font-bold hover:bg-rose-600 hover:text-white transition-all cursor-pointer"
-                                                >
-                                                  {kw}
-                                                </button>
-                                              ))}
-                                          </div>
-                                        </div>
-                                      )}
-
-                                    {/* Industry & Role High-Impact Skills */}
-                                    {(() => {
-                                      const { skillsByCategory } = getMatchedIndustrySkills(
-                                        result?.targetRole,
-                                        batchInput,
-                                      );
-                                      return Object.entries(skillsByCategory).map(
-                                        ([catName, skills], catIdx) => (
-                                          <div key={`cat-${catName}-${catIdx}`}>
-                                            <div className="text-[10px] font-extrabold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
-                                              {catName}:
-                                            </div>
-                                            <div className="flex flex-wrap gap-1">
-                                              {skills.slice(0, 8).map((sk, skIdx) => (
-                                                <button
-                                                  key={`suggest-sk-${catName}-${sk}-${skIdx}`}
-                                                  onClick={() => {
-                                                    handleBatchHighlight(sk);
-                                                    setBatchInput("");
-                                                    setIsBatchSuggestOpen(false);
-                                                  }}
-                                                  className="px-2 py-0.5 rounded bg-purple-500/10 border border-purple-500/30 text-purple-700 dark:text-purple-300 text-[10px] font-bold hover:bg-purple-600 hover:text-white transition-all cursor-pointer"
-                                                >
-                                                  {sk}
-                                                </button>
-                                              ))}
-                                            </div>
-                                          </div>
-                                        ),
-                                      );
-                                    })()}
-                                  </div>
-                                )}
-                              </div>
-                              <button
-                                onClick={() => {
-                                  if (batchInput.trim()) {
-                                    handleBatchHighlight(batchInput.trim());
-                                    setBatchInput("");
-                                    setIsBatchSuggestOpen(false);
-                                  }
-                                }}
-                                disabled={!batchInput.trim()}
-                                className="px-3 py-1.5 bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold rounded-lg transition-all disabled:opacity-40 flex items-center gap-1.5 shrink-0 shadow-sm cursor-pointer"
-                              >
-                                <Search className="w-3.5 h-3.5" /> Highlight All
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Preset Skill Chips from Analysis & Industry Database */}
-                          {result && (
-                            <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
-                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                <span className="text-[9px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest mr-1 flex items-center gap-1">
-                                  <Tag className="w-3 h-3 text-purple-600 dark:text-purple-400" /> Recommended:
-                                </span>
-
-                                {/* Missing Skills */}
-                                {result.skillGapReport?.slice(0, 5).map((gap, gapIdx) => {
-                                  const isHighlighted = activeBatchKeywords.some(
-                                    (k) => k.keyword.toLowerCase() === gap.skill.toLowerCase(),
-                                  );
-                                  return (
-                                    <button
-                                      key={`gap-${gap.skill}-${gapIdx}`}
-                                      onClick={() => {
-                                        if (isHighlighted) {
-                                          clearBatchHighlight(gap.skill);
-                                        } else {
-                                          handleBatchHighlight(
-                                            gap.skill,
-                                            "rgba(225, 29, 72, 0.32)",
-                                          );
-                                        }
-                                      }}
-                                      className={`px-2.5 py-1 rounded-md border text-[10px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                                        isHighlighted
-                                          ? "bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/50"
-                                          : "bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 hover:border-rose-500/30"
-                                      }`}
-                                    >
-                                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                                      {gap.skill}
-                                      {isHighlighted && <X className="w-3 h-3 ml-0.5 opacity-70" />}
-                                    </button>
-                                  );
-                                })}
-
-                                {/* Industry High-Impact Skill Chips */}
-                                {(() => {
-                                  const { skillsByCategory } = getMatchedIndustrySkills(
-                                    result?.targetRole,
-                                  );
-                                  const industryTop = Array.from(
-                                    new Set(Object.values(skillsByCategory).flat())
-                                  ).slice(0, 6);
-                                  return industryTop.map((sk, skIdx) => {
-                                    const isHighlighted = activeBatchKeywords.some(
-                                      (k) => k.keyword.toLowerCase() === sk.toLowerCase(),
-                                    );
-                                    return (
-                                      <button
-                                        key={`ind-preset-${sk}-${skIdx}`}
-                                        onClick={() => {
-                                          if (isHighlighted) {
-                                            clearBatchHighlight(sk);
-                                          } else {
-                                            handleBatchHighlight(
-                                              sk,
-                                              "rgba(126, 34, 206, 0.35)",
-                                            );
-                                          }
-                                        }}
-                                        className={`px-2.5 py-1 rounded-md border text-[10px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                                          isHighlighted
-                                            ? "bg-violet-500/20 text-violet-800 dark:text-violet-300 border-violet-500/50"
-                                            : "bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800 hover:bg-violet-500/10 hover:text-violet-700 dark:hover:text-violet-300 hover:border-violet-500/30"
-                                        }`}
-                                      >
-                                        <span className="w-1.5 h-1.5 rounded-full bg-violet-500" />
-                                        {sk}
-                                        {isHighlighted && <X className="w-3 h-3 ml-0.5 opacity-70" />}
-                                      </button>
-                                    );
-                                  });
-                                })()}
-
-                                {/* Keywords Found */}
-                                {result.atsAnalysis?.jobKeywordsFound?.slice(0, 5).map((kw, kwIdx) => {
-                                  const isHighlighted = activeBatchKeywords.some(
-                                    (k) => k.keyword.toLowerCase() === kw.toLowerCase()
-                                  );
-                                  return (
-                                    <button
-                                      key={`found-${kw}-${kwIdx}`}
-                                      onClick={() => {
-                                        if (isHighlighted) {
-                                          clearBatchHighlight(kw);
-                                        } else {
-                                          handleBatchHighlight(kw, "rgba(168, 85, 247, 0.35)");
-                                        }
-                                      }}
-                                      className={`px-2.5 py-1 rounded-md border text-[10px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                                        isHighlighted
-                                          ? "bg-purple-500/20 text-purple-800 dark:text-purple-300 border-purple-500/50"
-                                          : "bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800 hover:bg-purple-500/10 hover:text-purple-700 dark:hover:text-purple-300 hover:border-purple-500/30"
-                                      }`}
-                                    >
-                                      <span className="w-1.5 h-1.5 rounded-full bg-purple-500" />
-                                      {kw}
-                                      {isHighlighted && <X className="w-3 h-3 ml-0.5 opacity-70" />}
-                                    </button>
-                                  );
-                                })}
-
-                                {/* Top Resume Keywords */}
-                                {result.atsAnalysis?.topResumeKeywords?.slice(0, 5).map((kw, kwIdx) => {
-                                  const isHighlighted = activeBatchKeywords.some(
-                                    (k) => k.keyword.toLowerCase() === kw.toLowerCase()
-                                  );
-                                  return (
-                                    <button
-                                      key={`top-${kw}-${kwIdx}`}
-                                      onClick={() => {
-                                        if (isHighlighted) {
-                                          clearBatchHighlight(kw);
-                                        } else {
-                                          handleBatchHighlight(kw, "rgba(76, 29, 149, 0.32)");
-                                        }
-                                      }}
-                                      className={`px-2.5 py-1 rounded-md border text-[10px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                                        isHighlighted
-                                          ? "bg-violet-500/20 text-violet-800 dark:text-violet-300 border-violet-500/50"
-                                          : "bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800 hover:bg-violet-500/10 hover:text-violet-700 dark:hover:text-violet-300 hover:border-violet-500/30"
-                                      }`}
-                                    >
-                                      <span className="w-1.5 h-1.5 rounded-full bg-violet-700" />
-                                      {kw}
-                                      {isHighlighted && <X className="w-3 h-3 ml-0.5 opacity-70" />}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Active Batch Terms Summary & Clear All */}
-                          {activeBatchKeywords.length > 0 && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2 border-t border-zinc-200 dark:border-zinc-800 text-[10px]">
-                              <div className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400">
-                                <Layers className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                                <span>Active Batch Terms ({activeBatchKeywords.length}):</span>
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  {activeBatchKeywords.map((b, bIdx) => (
-                                    <span
-                                      key={`batch-${b.keyword}-${bIdx}`}
-                                      className="px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white font-semibold flex items-center gap-1 border border-zinc-200 dark:border-zinc-700"
-                                    >
-                                      <span
-                                        className="w-2 h-2 rounded-full"
-                                        style={{ backgroundColor: b.color.replace(/0\.\d+\)/, '1)') }}
-                                      />
-                                      {b.keyword}
-                                      <button
-                                        onClick={() => clearBatchHighlight(b.keyword)}
-                                        className="hover:text-rose-500 ml-0.5 cursor-pointer"
-                                      >
-                                        <X className="w-3 h-3" />
-                                      </button>
-                                    </span>
-                                  ))}
-                                </div>
-                              </div>
-                              <button
-                                onClick={clearAllBatchHighlights}
-                                className="text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 font-bold uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" /> Clear All Batch
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Batch Feedback Banner */}
-                          {batchFeedback && (
-                            <div className="mt-2 text-[11px] font-bold text-purple-700 dark:text-purple-300 bg-purple-500/10 border border-purple-500/20 px-3 py-1.5 rounded-md flex items-center justify-between animate-fadeIn">
-                              <span>{batchFeedback}</span>
-                              <button onClick={() => setBatchFeedback(null)} className="text-purple-600 dark:text-purple-400 hover:text-zinc-950 dark:hover:text-white cursor-pointer">
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex flex-col xl:flex-row w-full gap-4 items-start">
-                      <div className="bg-zinc-100 dark:bg-zinc-950/60 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 flex-grow w-full overflow-auto flex justify-center document-preview-container max-h-[600px] scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-700 relative">
-                        <div
-                          id="pdf-page-container"
-                          className={`relative ${annotationMode === "sticky" ? "cursor-crosshair" : "cursor-text"}`}
-                          onMouseUp={(e) => {
-                            if (annotationMode !== "highlight") return;
-                            const target = e.target as HTMLElement;
-                            if (
-                              target.closest(".sticky-note") ||
-                              target.closest(".pdf-highlight")
-                            )
-                              return;
-
-                            const selection = window.getSelection();
-                            if (!selection || selection.isCollapsed) return;
-
-                            const range = selection.getRangeAt(0);
-                            const rects = Array.from(range.getClientRects());
-
-                            if (rects.length === 0) return;
-
-                            const container =
-                              e.currentTarget.getBoundingClientRect();
-
-                            const highlightRects = rects.map((r) => ({
-                              top: r.top - container.top,
-                              left: r.left - container.left,
-                              width: r.width,
-                              height: r.height,
-                            }));
-
-                            const newHighlight: HighlightData = {
-                              id: `hl_${Date.now()}`,
-                              rects: highlightRects,
-                              color: highlightColor,
-                              pageNumber,
-                            };
-
-                            setHighlights((prev) => [...prev, newHighlight]);
-                            selection.removeAllRanges();
-                          }}
-                          onClick={(e) => {
-                            if (annotationMode !== "sticky") return;
-                            const target = e.target as HTMLElement;
-                            if (
-                              target.closest(".sticky-note") ||
-                              target.closest(".pdf-highlight")
-                            )
-                              return;
-
-                            const rect =
-                              e.currentTarget.getBoundingClientRect();
-                            let x = e.clientX - rect.left;
-                            let y = e.clientY - rect.top;
-
-                            const newNote: StickyNoteData = {
-                              id: `note_${Date.now()}`,
-                              x,
-                              y,
-                              text: "",
-                              isOpen: true,
-                              pageNumber,
-                              color: defaultStickyColor,
-                            };
-                            setStickyNotes((prev) => [...prev, newNote]);
-                          }}
-                        >
-                          <Document
-                            file={file}
-                            onLoadSuccess={onDocumentLoadSuccess}
-                            loading={
-                              <div className="p-12 flex flex-col items-center justify-center gap-4">
-                                <div className="w-6 h-6 border-2 border-violet-500/20 border-t-violet-600 rounded-full animate-spin" />
-                                <span className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">
-                                  Loading Document...
-                                </span>
-                              </div>
-                            }
-                            error={
-                              <div className="p-8 text-rose-400 text-xs font-bold uppercase flex items-center gap-2 border border-rose-500/20 bg-rose-500/5 rounded-xl">
-                                <AlertCircle className="h-4 w-4" /> Failed to
-                                load preview
-                              </div>
-                            }
-                          >
-                            <Page
-                              pageNumber={pageNumber}
-                              width={1000}
-                              scale={pdfScale}
-                              renderTextLayer={true}
-                              renderAnnotationLayer={true}
-                              className="shadow-2xl !bg-transparent mx-auto"
-                            />
-                          </Document>
-                          {highlights
-                            .filter((h) => h.pageNumber === pageNumber && visibleHighlightColors.includes(h.color))
-                            .map((hl, hlIdx) => (
-                              <div
-                                key={`hl-${hl.id || hlIdx}-${hlIdx}`}
-                                className="absolute inset-0 pointer-events-none z-10"
-                              >
-                                {hl.rects.map((r, i) => (
-                                  <div
-                                    key={`hl-rect-${hl.id || hlIdx}-${i}`}
-                                    className="absolute mix-blend-multiply pdf-highlight pointer-events-auto cursor-pointer"
-                                    style={{
-                                      top: r.top,
-                                      left: r.left,
-                                      width: r.width,
-                                      height: r.height,
-                                      backgroundColor: hl.color,
-                                    }}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setHighlights((prev) =>
-                                        prev.filter((h) => h.id !== hl.id),
-                                      );
-                                    }}
-                                    title="Click to remove highlight"
-                                  />
-                                ))}
-                              </div>
-                            ))}
-                            {visibleStickyNotes && stickyNotes
-                              .filter((n) => n.pageNumber === pageNumber)
-                              .map((note, noteIdx) => {
-                                const colorKey = note.color && STICKY_COLOR_CONFIG[note.color] ? note.color : "yellow";
-                                const conf = STICKY_COLOR_CONFIG[colorKey];
-                                return (
-                                  <div
-                                    key={`note-${note.id || noteIdx}-${noteIdx}`}
-                                    className={`sticky-note absolute z-50 rounded-xl ${conf.bodyBg} backdrop-blur-md shadow-2xl border ${conf.borderColor} overflow-hidden transition-colors duration-150`}
-                                    style={{
-                                      left: note.x,
-                                      top: note.y,
-                                      width: 230,
-                                    }}
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <div
-                                      className={`flex justify-between items-center ${conf.headerBg} p-2 cursor-pointer transition-colors`}
-                                      onClick={() => {
-                                        setStickyNotes((notes) =>
-                                          notes.map((n) =>
-                                            n.id === note.id
-                                              ? { ...n, isOpen: !n.isOpen }
-                                              : n,
-                                          ),
-                                        );
-                                      }}
-                                    >
-                                      <div className="flex items-center gap-1.5 overflow-hidden">
-                                        <span className="text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5">
-                                          <svg
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            width="12"
-                                            height="12"
-                                            viewBox="0 0 24 24"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            strokeWidth="2"
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                            className="lucide lucide-sticky-note"
-                                          >
-                                            <path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z" />
-                                            <path d="M15 3v6h6" />
-                                          </svg>
-                                          {conf.label}
-                                        </span>
-                                      </div>
-                                      <button
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setStickyNotes((notes) =>
-                                            notes.filter((n) => n.id !== note.id),
-                                          );
-                                        }}
-                                        className="hover:text-rose-700 transition-colors p-0.5 rounded hover:bg-black/10"
-                                        title="Delete Sticky Note"
-                                      >
-                                        <XCircle className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-                                    {note.isOpen && (
-                                      <div className="p-2.5 space-y-2.5 border-t border-black/10">
-                                        <textarea
-                                          autoFocus
-                                          className={`w-full h-24 bg-transparent resize-none outline-none ${conf.textColor} text-xs font-medium ${conf.placeholderColor}`}
-                                          placeholder={`Type ${conf.label.toLowerCase()} note...`}
-                                          value={note.text}
-                                          onChange={(e) =>
-                                            setStickyNotes((notes) =>
-                                              notes.map((n) =>
-                                                n.id === note.id
-                                                  ? { ...n, text: e.target.value }
-                                                  : n,
-                                              ),
-                                            )
-                                          }
-                                        />
-                                        <div className="pt-2 border-t border-black/10 flex items-center justify-between">
-                                          <span className="text-[9px] font-extrabold uppercase tracking-wider opacity-75">
-                                            Category Color:
-                                          </span>
-                                          <div className="flex items-center gap-1">
-                                            {Object.entries(STICKY_COLOR_CONFIG).map(
-                                              ([ckey, cval], ckIdx) => (
-                                                <button
-                                                  key={`note-col-${note.id || 'note'}-${ckey}-${ckIdx}`}
-                                                  onClick={() =>
-                                                    setStickyNotes((notes) =>
-                                                      notes.map((n) =>
-                                                        n.id === note.id
-                                                          ? { ...n, color: ckey }
-                                                          : n,
-                                                      ),
-                                                    )
-                                                  }
-                                                  className={`w-4 h-4 rounded-full border border-black/20 transition-all ${
-                                                    colorKey === ckey
-                                                      ? "scale-125 ring-2 ring-black/40 shadow-sm"
-                                                      : "opacity-60 hover:opacity-100 hover:scale-110"
-                                                  }`}
-                                                  style={{ backgroundColor: cval.dotColor }}
-                                                  title={`Category: ${cval.label}`}
-                                                />
-                                              ),
-                                            )}
-                                          </div>
-                                        </div>
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                        </div>
-
-                        {/* Page Summary & Notes Input Field */}
-                        <div className="mt-3 p-4 rounded-2xl bg-white dark:bg-[#111116] border border-violet-500/30 shadow-lg text-left w-full space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                              <Notebook className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                              <span className="text-xs font-black text-zinc-950 dark:text-white uppercase tracking-wider">
-                                Page {pageNumber} Executive Notes & Summary
-                              </span>
-                              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 font-medium hidden sm:inline">
-                                — Add page takeaways or specific feedback
-                              </span>
-                            </div>
-                            {pageSummaries[pageNumber] && pageSummaries[pageNumber].trim().length > 0 && (
-                              <span className="text-[9px] font-bold text-violet-700 dark:text-violet-300 bg-violet-500/10 border border-violet-500/30 px-2 py-0.5 rounded-md flex items-center gap-1">
-                                <Check className="w-2.5 h-2.5" /> Note Saved
-                              </span>
-                            )}
-                          </div>
-                          <textarea
-                            value={pageSummaries[pageNumber] || ""}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setPageSummaries((prev) => ({
-                                ...prev,
-                                [pageNumber]: val,
-                              }));
-                            }}
-                            placeholder={`Type notes or a key summary for Page ${pageNumber}... (Saved automatically and indexed in sidebar search)`}
-                            className="w-full h-20 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 text-xs text-zinc-900 dark:text-zinc-200 placeholder-zinc-400 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500 resize-y transition-all leading-relaxed"
-                          />
-                        </div>
-                      </div>
-                      
-                      {/* Sidebar Annotations Panel */}
-                      {(() => {
-                        const query = sidebarSearch.toLowerCase().trim();
-
-                        const filteredStickyNotes = stickyNotes.filter((n) => {
-                          if (!query) return true;
-                          const colorKey = n.color && STICKY_COLOR_CONFIG[n.color] ? n.color : "yellow";
-                          const conf = STICKY_COLOR_CONFIG[colorKey];
-                          return (
-                            (n.text && n.text.toLowerCase().includes(query)) ||
-                            conf.label.toLowerCase().includes(query) ||
-                            `page ${n.pageNumber}`.includes(query)
-                          );
-                        });
-
-                        const filteredHighlights = highlights.filter((hl) => {
-                          if (!query) return true;
-                          return (
-                            (hl.keyword && hl.keyword.toLowerCase().includes(query)) ||
-                            `page ${hl.pageNumber}`.includes(query)
-                          );
-                        });
-
-                        const filteredPageSummaries = Object.entries(pageSummaries).filter(([pNumStr, text]) => {
-                          if (!text || !text.trim()) return false;
-                          if (!query) return true;
-                          return (
-                            text.toLowerCase().includes(query) ||
-                            `page ${pNumStr}`.includes(query)
-                          );
-                        });
-
-                        const hasAnyAnnotations = stickyNotes.length > 0 || highlights.length > 0 || Object.values(pageSummaries).some(s => s && s.trim().length > 0);
-
-                        if (!hasAnyAnnotations && !query) return null;
-
-                        return (
-                          <div className="w-full xl:w-80 shrink-0 space-y-4">
-                            {/* Sidebar Filter Bar */}
-                            <div className="bg-zinc-50 dark:bg-zinc-900/70 p-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 space-y-2">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-widest flex items-center gap-1.5">
-                                  <Search className="w-3 h-3 text-violet-600 dark:text-violet-400" /> Filter Annotations
-                                </span>
-                                {query && (
-                                  <span className="text-[9px] font-bold text-violet-700 dark:text-violet-300 bg-violet-500/10 px-2 py-0.5 rounded-md border border-violet-500/20">
-                                    {filteredStickyNotes.length + filteredHighlights.length + filteredPageSummaries.length} matches
-                                  </span>
-                                )}
-                              </div>
-                              <div className="relative">
-                                <input
-                                  type="text"
-                                  placeholder="Search notes, highlights & summaries..."
-                                  value={sidebarSearch}
-                                  onChange={(e) => setSidebarSearch(e.target.value)}
-                                  className="w-full bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl pl-3 pr-7 py-2 text-xs text-zinc-950 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500 transition-all"
-                                />
-                                {sidebarSearch && (
-                                  <button
-                                    onClick={() => setSidebarSearch("")}
-                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* No results message */}
-                            {query && filteredStickyNotes.length === 0 && filteredHighlights.length === 0 && filteredPageSummaries.length === 0 && (
-                              <div className="bg-zinc-50 dark:bg-zinc-900/70 p-6 rounded-2xl border border-zinc-200 dark:border-zinc-800 text-center space-y-2">
-                                <Info className="w-8 h-8 mx-auto text-zinc-400 opacity-60" />
-                                <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400">No annotations match "{sidebarSearch}"</p>
-                                <button
-                                  onClick={() => setSidebarSearch("")}
-                                  className="text-[10px] font-bold text-violet-700 dark:text-violet-400 hover:text-violet-900 dark:hover:text-violet-300 uppercase tracking-wider bg-violet-500/10 px-3 py-1 rounded-lg border border-violet-500/20 cursor-pointer"
-                                >
-                                  Clear Search Filter
-                                </button>
-                              </div>
-                            )}
-
-                            {/* Page Summaries Sidebar Panel */}
-                            {filteredPageSummaries.length > 0 && (
-                              <div className="bg-zinc-50 dark:bg-zinc-900/70 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 max-h-[300px] overflow-y-auto scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-700 space-y-3">
-                                <div className="flex items-center justify-between">
-                                  <h4 className="text-[10px] font-black text-violet-700 dark:text-violet-300 uppercase tracking-widest flex items-center gap-1.5">
-                                    <Notebook className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" /> Page Summaries ({filteredPageSummaries.length})
-                                  </h4>
-                                </div>
-                                <div className="space-y-2">
-                                  {filteredPageSummaries.map(([pNumStr, text]) => {
-                                    const pNum = Number(pNumStr);
-                                    return (
-                                      <div
-                                        key={`sidebar-summary-${pNum}`}
-                                        className="flex flex-col bg-white dark:bg-zinc-950/70 p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-violet-500/40 transition-all cursor-pointer group"
-                                        onClick={() => setPageNumber(pNum)}
-                                      >
-                                        <div className="flex items-center justify-between mb-1">
-                                          <span className="text-[9px] font-black uppercase text-violet-700 dark:text-violet-300 bg-violet-500/10 border border-violet-500/20 px-2 py-0.5 rounded">
-                                            Page {pNum}
-                                          </span>
-                                          <button
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              setPageSummaries(prev => {
-                                                const next = { ...prev };
-                                                delete next[pNum];
-                                                return next;
-                                              });
-                                            }}
-                                            className="text-zinc-400 hover:text-rose-500 transition-colors p-0.5 cursor-pointer"
-                                            title="Clear Page Summary"
-                                          >
-                                            <Trash2 className="w-3 h-3" />
-                                          </button>
-                                        </div>
-                                        <p className="text-[11px] text-zinc-700 dark:text-zinc-200 line-clamp-3 font-sans pl-2 border-l-2 border-violet-500/30 group-hover:border-violet-500">
-                                          {text}
-                                        </p>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Sticky Notes Summary Sidebar Panel */}
-                            {filteredStickyNotes.length > 0 && (
-                              <div className="bg-zinc-50 dark:bg-zinc-900/70 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 max-h-[350px] overflow-y-auto scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-700 space-y-3">
-                                <div className="flex items-center justify-between">
-                                  <h4 className="text-[10px] font-black text-purple-700 dark:text-purple-300 uppercase tracking-widest flex items-center gap-1.5">
-                                    <FileText className="w-3.5 h-3.5" /> Sticky Notes ({filteredStickyNotes.length})
-                                  </h4>
-                                  <button
-                                    onClick={exportStickyNotesSummary}
-                                    className="text-[9px] font-bold text-purple-700 dark:text-purple-300 hover:text-purple-950 dark:hover:text-white uppercase tracking-wider flex items-center gap-1 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 px-2 py-0.5 rounded-md transition-all cursor-pointer"
-                                    title="Export notes text file"
-                                  >
-                                    <Download className="w-2.5 h-2.5" /> Export
-                                  </button>
-                                </div>
-                                <div className="space-y-2">
-                                  {filteredStickyNotes.map((note, noteIdx) => {
-                                    const colorKey = note.color && STICKY_COLOR_CONFIG[note.color] ? note.color : "yellow";
-                                    const conf = STICKY_COLOR_CONFIG[colorKey];
-                                    return (
-                                      <div
-                                        key={`sidebar-note-${note.id || noteIdx}-${noteIdx}`}
-                                        className="flex flex-col bg-white dark:bg-zinc-950/70 p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-purple-500/40 transition-all cursor-pointer group"
-                                        onClick={() => {
-                                          setPageNumber(note.pageNumber);
-                                          setStickyNotes(notes => notes.map(n => n.id === note.id ? { ...n, isOpen: true } : n));
-                                        }}
-                                      >
-                                        <div className="flex items-center justify-between mb-1">
-                                          <div className="flex items-center gap-1.5">
-                                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: conf.dotColor }} />
-                                            <span className="text-[10px] font-black uppercase text-zinc-800 dark:text-zinc-200">
-                                              {conf.label}
-                                            </span>
-                                            <span className="text-[9px] font-bold text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded">
-                                              Page {note.pageNumber}
-                                            </span>
-                                          </div>
-                                          <button
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              setStickyNotes(prev => prev.filter(n => n.id !== note.id));
-                                            }}
-                                            className="text-zinc-400 hover:text-rose-500 transition-colors p-0.5 cursor-pointer"
-                                            title="Delete note"
-                                          >
-                                            <Trash2 className="w-3 h-3" />
-                                          </button>
-                                        </div>
-                                        <p className="text-[11px] text-zinc-700 dark:text-zinc-300 line-clamp-2 italic font-sans pl-3 border-l-2 border-zinc-200 dark:border-zinc-700 group-hover:border-purple-500">
-                                          {note.text ? note.text : <span className="text-zinc-400 font-normal">Empty note...</span>}
-                                        </p>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Active Highlights Sidebar Panel */}
-                            {filteredHighlights.length > 0 && (
-                              <div className="bg-zinc-50 dark:bg-zinc-900/70 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 max-h-[300px] overflow-y-auto scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-700">
-                                <h4 className="text-[10px] font-black text-violet-700 dark:text-violet-400 uppercase tracking-widest mb-3 flex items-center gap-2">
-                                  <FileText className="w-3.5 h-3.5" /> Highlights ({filteredHighlights.length})
-                                </h4>
-                                <div className="space-y-2">
-                                  {filteredHighlights.map((hl, hlIdx) => (
-                                    <div
-                                      key={`sidebar-hl-${hl.id || hlIdx}-${hlIdx}`}
-                                      className="flex items-center justify-between bg-white dark:bg-zinc-950/70 p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-violet-500/30 transition-colors cursor-pointer"
-                                      onClick={() => setPageNumber(hl.pageNumber)}
-                                    >
-                                      <div className="flex items-center gap-2 overflow-hidden">
-                                        <div
-                                          className="w-3 h-3 rounded-full border border-zinc-400/40 dark:border-white/20 shrink-0"
-                                          style={{
-                                            backgroundColor: hl.color.replace(/0\.\d+\)/, "1)"),
-                                          }}
-                                        />
-                                        <div className="flex flex-col text-left overflow-hidden">
-                                          <span className="text-[11px] font-bold text-zinc-950 dark:text-white leading-tight">
-                                            Page {hl.pageNumber}
-                                          </span>
-                                          {hl.keyword && (
-                                            <span className="text-[9px] font-bold text-purple-700 dark:text-purple-300 truncate max-w-[120px]" title={hl.keyword}>
-                                              "{hl.keyword}"
-                                            </span>
-                                          )}
-                                        </div>
-                                      </div>
-                                      <button
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setHighlights((prev) =>
-                                            prev.filter((h) => h.id !== hl.id),
-                                          );
-                                        }}
-                                        className="text-zinc-400 hover:text-rose-500 transition-colors cursor-pointer"
-                                      >
-                                        <Trash2 className="w-3 h-3" />
-                                      </button>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  </GlassCard>
-                </div>
+                <PdfAnnotatorPanel
+                  file={file}
+                  result={result}
+                  stickyNotes={stickyNotes}
+                  setStickyNotes={setStickyNotes}
+                  highlights={highlights}
+                  setHighlights={setHighlights}
+                  pageSummaries={pageSummaries}
+                  setPageSummaries={setPageSummaries}
+                  onTakeSnapshot={() => takeSnapshot()}
+                />
               )}
 
               <div className="mt-16 text-center">
                 <button
                   id="initiateAnalysis"
                   onClick={analyzeResume}
-                  disabled={!file || isAnalyzing}
+                  disabled={(!file && !pastedResumeText.trim()) || isAnalyzing}
                   className={`btn-primary px-16 py-5 text-sm font-black uppercase tracking-[0.2em] flex flex-col items-center gap-1 mx-auto
-                    ${!file || isAnalyzing ? "opacity-50 grayscale" : ""}`}
+                    ${(!file && !pastedResumeText.trim()) || isAnalyzing ? "opacity-50 grayscale" : ""}`}
                 >
                   {isAnalyzing ? (
                     <>
                       <div className="flex items-center gap-4">
                         <div className="h-5 w-5 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-                        <span>Processing: {elapsedTime.toFixed(1)}s</span>
+                        <span>Analyzing: {elapsedTime.toFixed(1)}s</span>
                       </div>
                       <span className="text-[10px] text-violet-200 tracking-widest block opacity-90 mt-1 uppercase">
                         {analysisStep}
@@ -5037,7 +2631,7 @@ Qualifications:
                   ) : (
                     <div className="flex items-center gap-4">
                       <Zap className="h-5 w-5 fill-current" />
-                      Analyze Executive Profile
+                      Analyze Resume
                     </div>
                   )}
                 </button>
@@ -5058,7 +2652,7 @@ Qualifications:
                         {error}
                       </p>
 
-                      {file && (
+                      {(file || pastedResumeText.trim()) && (
                         <div className="pt-2 flex flex-wrap items-center gap-2.5">
                           <button
                             type="button"
@@ -5557,6 +3151,132 @@ AWS Certified Solutions Architect – Associate (2022)`;
                   }}
                 />
 
+                {/* Priority Next-Best-Actions Strip */}
+                {(() => {
+                  const actions: {
+                    id: string;
+                    title: string;
+                    detail: string;
+                    impact: string;
+                    actionLabel: string;
+                    onAction: () => void;
+                  }[] = [];
+
+                  const topGap = result.skillGapReport?.[0];
+                  if (topGap) {
+                    actions.push({
+                      id: `gap-${topGap.skill}`,
+                      title: `Add ${topGap.skill}`,
+                      detail: `${topGap.importance} role requirement missing from current resume text.`,
+                      impact: topGap.importance === "Critical" ? "+8-10% fit" : "+4-6% fit",
+                      actionLabel: "Fix in Copilot",
+                      onAction: () => {
+                        setCopilotExternalPrompt({
+                          id: Date.now(),
+                          prompt: `Show me where to naturally integrate "${topGap.skill}" into my experience bullets without fabricating work I haven't done.`,
+                        });
+                        setIsCopilotDrawerOpen(true);
+                      },
+                    });
+                  }
+
+                  const bulletScore = result.atsAnalysis?.bulletPointQualityScore ?? 100;
+                  if (bulletScore < 78) {
+                    actions.push({
+                      id: "bullet-impact",
+                      title: "Quantify weak bullets",
+                      detail: `Bullet impact currently ${bulletScore}%. Replace vague verbs with measurable metrics.`,
+                      impact: `+${Math.min(12, Math.max(4, Math.round((85 - bulletScore) * 0.4)))}% ATS`,
+                      actionLabel: "Fix in Copilot",
+                      onAction: () => {
+                        setCopilotExternalPrompt({
+                          id: Date.now(),
+                          prompt: "Rewrite my weakest 3 experience bullets using strong action verbs and quantified outcomes.",
+                        });
+                        setIsCopilotDrawerOpen(true);
+                      },
+                    });
+                  }
+
+                  const formattingScore = result.atsAnalysis?.formattingScore ?? 100;
+                  if (formattingScore < 85 && actions.length < 3) {
+                    actions.push({
+                      id: "formatting-pass",
+                      title: "Clean ATS layout",
+                      detail: `Formatting score is ${formattingScore}%. Standardize section headers and spacing.`,
+                      impact: "Parser safe",
+                      actionLabel: "Open Builder",
+                      onAction: () => setIsResumeBuilderOpen(true),
+                    });
+                  }
+
+                  const topRec = result.atsAnalysis?.recommendations?.[0] || result.suggestions?.[0];
+                  if (topRec && actions.length < 3) {
+                    actions.push({
+                      id: "top-rec",
+                      title: "Top AI improvement",
+                      detail: topRec,
+                      impact: "High lift",
+                      actionLabel: "Fix in Copilot",
+                      onAction: () => {
+                        setCopilotExternalPrompt({
+                          id: Date.now(),
+                          prompt: `Apply this improvement to my resume with an exact edit patch: ${topRec}`,
+                        });
+                        setIsCopilotDrawerOpen(true);
+                      },
+                    });
+                  }
+
+                  if (actions.length === 0) return null;
+
+                  return (
+                    <div className="bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-5 no-print">
+                      <div className="flex items-center justify-between gap-3 mb-3">
+                        <div className="flex items-center gap-2">
+                          <Zap className="w-4 h-4 text-[#7e22ce] dark:text-purple-400 shrink-0" />
+                          <h3 className="text-xs font-black uppercase tracking-widest text-zinc-900 dark:text-white">
+                            Priority Next Actions
+                          </h3>
+                        </div>
+                        <span className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums">
+                          {actions.length} fast wins
+                        </span>
+                      </div>
+                      <div className="grid md:grid-cols-3 gap-3">
+                        {actions.slice(0, 3).map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex flex-col justify-between gap-3 p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800"
+                          >
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-zinc-950 dark:text-white truncate">
+                                  {item.title}
+                                </span>
+                                <span className="text-[11px] font-bold font-mono text-[#4c1d95] dark:text-purple-300 tabular-nums shrink-0">
+                                  {item.impact}
+                                </span>
+                              </div>
+                              <p className="text-xs text-zinc-600 dark:text-zinc-400 line-clamp-2 leading-relaxed">
+                                {item.detail}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={item.onAction}
+                              className="self-start px-3 py-1.5 rounded-lg bg-[#4c1d95] hover:bg-[#7e22ce] text-white text-[11px] font-bold transition-colors duration-150 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              <Wand2 className="w-3 h-3" />
+                              <span>{item.actionLabel}</span>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Simplified 5-Tab Studio Navigation */}
                 <div className="flex items-center justify-between gap-4 p-1.5 bg-zinc-100/90 dark:bg-zinc-900/90 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 overflow-x-auto no-print">
                   <div className="flex items-center gap-1 min-w-max">
@@ -5565,7 +3285,7 @@ AWS Certified Solutions Architect – Associate (2022)`;
                       { id: "skills", label: "Skills & Keywords", icon: Target, badge: `${(result.missingSkills?.length ?? result.skillGapReport?.length ?? 0)} Gaps` },
                       { id: "career", label: "Career & Prep", icon: TrendingUp },
                       { id: "canvas", label: "Resume Canvas", icon: FileText, badge: file ? "Live" : undefined },
-                      { id: "future", label: "Year 5026 Lab", icon: Sparkles, badge: "3000y" },
+                      { id: "future", label: "Forecast Lab", icon: Sparkles },
                     ].map((tab) => {
                       const Icon = tab.icon;
                       const isActive = activeStudioTab === tab.id;
@@ -6633,10 +4353,6 @@ AWS Certified Solutions Architect – Associate (2022)`;
                     </div>
                   )}
 
-                  <SkillDemandTrend
-                    role={result.careerPath.topRole || "Target Role"}
-                  />
-
                   <PanelErrorBoundary compact fallbackTitle="Core Skill Year-over-Year Growth">
                     <SkillYoYGrowthCard
                       jobDescription={jobDescription}
@@ -6666,204 +4382,318 @@ AWS Certified Solutions Architect – Associate (2022)`;
                     />
                   </PanelErrorBoundary>
 
-                  {/* Missing Skills & Keyword Analysis */}
-                  <div className="grid lg:grid-cols-2 gap-6">
-                    <GlassCard className="border border-zinc-200 dark:border-zinc-800">
-                      <h3 className="text-xs font-black text-zinc-900 dark:text-white uppercase tracking-widest mb-5">
-                        Missing Skills & Gap Impact
-                      </h3>
-                      <div className="space-y-3">
-                        {result.skillGapReport.map((gap, i) => (
-                          <div
-                            key={`gap-${gap.skill || i}-${i}`}
-                            className="flex items-center justify-between p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 transition-colors duration-150"
-                          >
-                            <div className="flex flex-col">
-                              <span className="text-xs font-black text-zinc-950 dark:text-white uppercase">
-                                {gap.skill}
-                              </span>
-                              <span className="text-[11px] font-semibold text-[#4c1d95] dark:text-purple-300 mt-0.5 flex items-center gap-1">
-                                <CheckCircle2 className="w-3 h-3" /> Add for +{gap.importance === "Critical" ? 10 : 5}% estimated fit
-                              </span>
-                            </div>
-                            <span
-                              className={`text-[10px] font-black px-2 py-1 rounded uppercase ${
-                                gap.importance === "Critical"
-                                  ? "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30"
-                                  : "bg-purple-500/15 text-[#4c1d95] dark:text-purple-300 border border-purple-500/30"
-                              }`}
-                            >
-                              {gap.importance}
-                            </span>
-                          </div>
-                        ))}
-                        {result.skillGapReport.length === 0 && (
-                          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                            No significant missing skills detected.
-                          </p>
-                        )}
-                      </div>
-                    </GlassCard>
+                  {/* Keyword Search & Filter Bar + Missing Skills & Keyword Analysis */}
+                  {(() => {
+                    const q = skillSearchQuery.trim().toLowerCase();
+                    const filteredGaps = (result.skillGapReport || []).filter(
+                      (gap) =>
+                        !q ||
+                        gap.skill.toLowerCase().includes(q) ||
+                        gap.importance.toLowerCase().includes(q),
+                    );
+                    const filteredTopKeywords = (result.atsAnalysis.topResumeKeywords || []).filter(
+                      (kw) => !q || kw.toLowerCase().includes(q),
+                    );
+                    const filteredFoundKeywords = (result.atsAnalysis.jobKeywordsFound || []).filter(
+                      (kw) => !q || kw.toLowerCase().includes(q),
+                    );
+                    const filteredMissingKeywords = (result.atsAnalysis.jobKeywordsMissing || []).filter(
+                      (kw) => !q || kw.toLowerCase().includes(q),
+                    );
+                    const filteredOptimizations = (result.atsAnalysis.keywordOptimizations || []).filter(
+                      (opt) => !q || opt.keyword.toLowerCase().includes(q),
+                    );
+                    const showMissingSection =
+                      skillStatusFilter === "all" || skillStatusFilter === "missing";
+                    const showMatchedSection =
+                      skillStatusFilter === "all" || skillStatusFilter === "matched";
 
-                    <GlassCard className="border border-zinc-200 dark:border-zinc-800">
-                      <div className="flex justify-between items-center mb-4">
-                        <h3 className="text-xs font-black text-zinc-900 dark:text-white uppercase tracking-widest">
-                          Keyword Analysis
-                        </h3>
-                        {result.atsAnalysis.jobKeywordsFound && result.atsAnalysis.jobKeywordsMissing && (
-                          <div className="text-xs font-black font-mono tabular-nums text-[#4c1d95] dark:text-purple-300">
-                            {Math.round(
-                              (result.atsAnalysis.jobKeywordsFound.length /
-                                (result.atsAnalysis.jobKeywordsFound.length +
-                                  result.atsAnalysis.jobKeywordsMissing.length)) *
-                                100,
-                            ) || 0}% Match
-                          </div>
-                        )}
-                      </div>
-
-                      {result.atsAnalysis.jobKeywordsFound && result.atsAnalysis.jobKeywordsMissing && (
-                        <div className="h-1.5 w-full bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden mb-5">
-                          <div
-                            className="h-full bg-[#7e22ce] rounded-full transition-all duration-150"
-                            style={{
-                              width: `${Math.round((result.atsAnalysis.jobKeywordsFound.length / (result.atsAnalysis.jobKeywordsFound.length + result.atsAnalysis.jobKeywordsMissing.length)) * 100) || 0}%`,
-                            }}
-                          />
-                        </div>
-                      )}
-
-                      <div className="space-y-5">
-                        <div>
-                          <h4 className="text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">
-                            Top Resume Keywords
-                          </h4>
-                          <div className="flex flex-wrap gap-2">
-                            {result.atsAnalysis.topResumeKeywords?.slice(0, 10).map((kw, i) => (
-                              <span
-                                key={`kw-${kw}-${i}`}
-                                className="text-[11px] font-bold px-2.5 py-1 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-md text-zinc-800 dark:text-zinc-200"
+                    return (
+                      <div className="space-y-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+                          <div className="relative flex-1 max-w-md">
+                            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={skillSearchQuery}
+                              onChange={(e) => setSkillSearchQuery(e.target.value)}
+                              placeholder="Search matched or missing skills & keywords..."
+                              aria-label="Filter skills and keywords"
+                              className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl pl-9 pr-8 py-2 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-[#7e22ce]"
+                            />
+                            {skillSearchQuery && (
+                              <button
+                                type="button"
+                                onClick={() => setSkillSearchQuery("")}
+                                aria-label="Clear skill search"
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
                               >
-                                {kw}
-                              </span>
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs">
+                            {(
+                              [
+                                { id: "all", label: "All" },
+                                { id: "matched", label: "Matched" },
+                                { id: "missing", label: "Missing" },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setSkillStatusFilter(opt.id)}
+                                className={`px-3 py-1.5 rounded-lg font-bold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
+                                  skillStatusFilter === opt.id
+                                    ? "bg-[#4c1d95] text-white"
+                                    : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white"
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
                             ))}
                           </div>
                         </div>
 
-                        {result.atsAnalysis.jobKeywordsFound && result.atsAnalysis.jobKeywordsFound.length > 0 && (
-                          <div>
-                            <h4 className="text-[10px] font-black text-[#4c1d95] dark:text-purple-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                              <CheckCircle2 className="h-3.5 w-3.5 text-[#7e22ce] dark:text-purple-400" /> Matched Job Keywords
-                            </h4>
-                            <div className="flex flex-wrap gap-2">
-                              {result.atsAnalysis.jobKeywordsFound.map((kw, i) => (
-                                <span
-                                  key={`jkf-${kw}-${i}`}
-                                  className="text-[11px] font-bold px-2.5 py-1 bg-purple-500/10 border border-purple-500/30 rounded-md text-[#4c1d95] dark:text-purple-300"
-                                >
-                                  {kw}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {result.atsAnalysis.jobKeywordsMissing && result.atsAnalysis.jobKeywordsMissing.length > 0 && (
-                          <div>
-                            <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
-                              <h4 className="text-[10px] font-black text-rose-600 dark:text-rose-400 uppercase tracking-wider flex items-center gap-1.5">
-                                <XCircle className="h-3.5 w-3.5 text-rose-500" /> Missing Job Keywords
-                              </h4>
-                              <button
-                                type="button"
-                                onClick={copyMissingKeywordsForDrafting}
-                                className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-[10px] font-bold uppercase text-rose-700 dark:text-rose-300 transition-colors duration-150 cursor-pointer flex items-center gap-1.5"
-                              >
-                                {hasCopiedKeywords ? (
-                                  <>
-                                    <Check className="w-3 h-3 text-[#7e22ce] dark:text-purple-400" />
-                                    <span>Copied</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="w-3 h-3" />
-                                    <span>Copy for Drafting</span>
-                                  </>
-                                )}
-                              </button>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              {result.atsAnalysis.jobKeywordsMissing.slice(0, 12).map((kw, i) => (
-                                <button
-                                  type="button"
-                                  key={`jkm-${kw}-${i}`}
-                                  onClick={(e) => handleMissingKeywordClick(kw, e)}
-                                  title="Click for exact sentence placement suggestion"
-                                  className="text-[11px] font-bold px-2.5 py-1 bg-rose-500/10 border border-rose-500/30 rounded-md text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 transition-colors duration-150 cursor-pointer flex items-center gap-1"
-                                >
-                                  <span>{kw}</span>
-                                  <Wand2 className="w-3 h-3" />
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {result.atsAnalysis.keywordOptimizations && result.atsAnalysis.keywordOptimizations.length > 0 && (
-                          <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800">
-                            <h4 className="text-[10px] font-black text-[#4c1d95] dark:text-purple-300 uppercase tracking-widest mb-3 flex items-center gap-2">
-                              <Wand2 className="h-3.5 w-3.5" /> Keyword Placement Phrases
-                            </h4>
-                            <div className="space-y-2.5">
-                              {result.atsAnalysis.keywordOptimizations.map((opt, i) => (
-                                <details
-                                  key={`ko-${opt.keyword}-${i}`}
-                                  className="group bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-3 transition-colors duration-150 hover:border-purple-500/40"
-                                >
-                                  <summary className="text-xs font-bold text-zinc-950 dark:text-white flex items-center justify-between cursor-pointer outline-none list-none [&::-webkit-details-marker]:hidden">
-                                    <div className="flex items-center gap-2">
-                                      <span className="h-1.5 w-1.5 rounded-full bg-[#7e22ce]" />
-                                      {opt.keyword}
+                        <div className={`grid gap-6 ${showMissingSection ? "lg:grid-cols-2" : "grid-cols-1"}`}>
+                          {showMissingSection && (
+                            <GlassCard className="border border-zinc-200 dark:border-zinc-800">
+                              <h3 className="text-xs font-black text-zinc-900 dark:text-white uppercase tracking-widest mb-5">
+                                Missing Skills & Gap Impact
+                              </h3>
+                              <div className="space-y-3">
+                                {filteredGaps.map((gap, i) => (
+                                  <div
+                                    key={`gap-${gap.skill || i}-${i}`}
+                                    className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 transition-colors duration-150"
+                                  >
+                                    <div className="flex flex-col min-w-0">
+                                      <span className="text-xs font-black text-zinc-950 dark:text-white uppercase truncate">
+                                        {gap.skill}
+                                      </span>
+                                      <span className="text-[11px] font-semibold text-[#4c1d95] dark:text-purple-300 mt-0.5 flex items-center gap-1">
+                                        <CheckCircle2 className="w-3 h-3 shrink-0" /> Add for +{gap.importance === "Critical" ? 10 : 5}% estimated fit
+                                      </span>
                                     </div>
-                                    <ChevronDown className="h-3.5 w-3.5 text-zinc-400 transition-transform duration-150 group-open:rotate-180" />
-                                  </summary>
-                                  <div className="space-y-2 mt-3">
-                                    {opt.suggestedPhrases.map((phrase, pIdx) => (
-                                      <div
-                                        key={`phrase-${opt.keyword}-${i}-${pIdx}`}
-                                        className="group/phrase relative p-3 pr-10 rounded-lg bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-800 dark:text-zinc-300 leading-relaxed font-mono"
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      <span
+                                        className={`text-[10px] font-black px-2 py-1 rounded uppercase ${
+                                          gap.importance === "Critical"
+                                            ? "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30"
+                                            : "bg-purple-500/15 text-[#4c1d95] dark:text-purple-300 border border-purple-500/30"
+                                        }`}
                                       >
-                                        {phrase}
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            navigator.clipboard.writeText(phrase);
-                                            setCopiedPhraseText(phrase);
-                                            setTimeout(() => {
-                                              setCopiedPhraseText((cur) => (cur === phrase ? null : cur));
-                                            }, 2000);
-                                          }}
-                                          className="absolute top-1/2 -translate-y-1/2 right-3 p-1.5 rounded-md bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 transition-colors duration-150 cursor-pointer text-zinc-600 dark:text-zinc-400"
-                                          title="Copy suggested phrase"
-                                        >
-                                          {copiedPhraseText === phrase ? (
-                                            <Check className="h-3 w-3 text-[#7e22ce] dark:text-purple-400" />
-                                          ) : (
-                                            <Copy className="h-3 w-3" />
-                                          )}
-                                        </button>
-                                      </div>
+                                        {gap.importance}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCopilotExternalPrompt({
+                                            id: Date.now(),
+                                            prompt: `Help me naturally add "${gap.skill}" (${gap.importance} priority) into an existing experience or skills section.`,
+                                          });
+                                          setIsCopilotDrawerOpen(true);
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg bg-[#4c1d95] hover:bg-[#7e22ce] text-white text-[10px] font-bold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1"
+                                      >
+                                        <Wand2 className="w-3 h-3" />
+                                        <span>Fix in Copilot</span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                                {filteredGaps.length === 0 && (
+                                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                                    {q
+                                      ? `No missing skills match "${skillSearchQuery}".`
+                                      : "No significant missing skills detected."}
+                                  </p>
+                                )}
+                              </div>
+                            </GlassCard>
+                          )}
+
+                          <GlassCard className="border border-zinc-200 dark:border-zinc-800">
+                            <div className="flex justify-between items-center mb-4">
+                              <h3 className="text-xs font-black text-zinc-900 dark:text-white uppercase tracking-widest">
+                                Keyword Analysis
+                              </h3>
+                              {result.atsAnalysis.jobKeywordsFound && result.atsAnalysis.jobKeywordsMissing && (
+                                <div className="text-xs font-black font-mono tabular-nums text-[#4c1d95] dark:text-purple-300">
+                                  {Math.round(
+                                    (result.atsAnalysis.jobKeywordsFound.length /
+                                      (result.atsAnalysis.jobKeywordsFound.length +
+                                        result.atsAnalysis.jobKeywordsMissing.length)) *
+                                      100,
+                                  ) || 0}% Match
+                                </div>
+                              )}
+                            </div>
+
+                            {result.atsAnalysis.jobKeywordsFound && result.atsAnalysis.jobKeywordsMissing && (
+                              <div className="h-1.5 w-full bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden mb-5">
+                                <div
+                                  className="h-full bg-[#7e22ce] rounded-full transition-all duration-150"
+                                  style={{
+                                    width: `${Math.round((result.atsAnalysis.jobKeywordsFound.length / (result.atsAnalysis.jobKeywordsFound.length + result.atsAnalysis.jobKeywordsMissing.length)) * 100) || 0}%`,
+                                  }}
+                                />
+                              </div>
+                            )}
+
+                            <div className="space-y-5">
+                              {showMatchedSection && (
+                                <div>
+                                  <h4 className="text-[10px] font-black text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2">
+                                    Top Resume Keywords
+                                  </h4>
+                                  <div className="flex flex-wrap gap-2">
+                                    {filteredTopKeywords.slice(0, 12).map((kw, i) => (
+                                      <span
+                                        key={`kw-${kw}-${i}`}
+                                        className="text-[11px] font-bold px-2.5 py-1 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-md text-zinc-800 dark:text-zinc-200"
+                                      >
+                                        {kw}
+                                      </span>
+                                    ))}
+                                    {filteredTopKeywords.length === 0 && (
+                                      <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                                        No resume keywords match this filter.
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+
+                              {showMatchedSection && result.atsAnalysis.jobKeywordsFound && result.atsAnalysis.jobKeywordsFound.length > 0 && (
+                                <div>
+                                  <h4 className="text-[10px] font-black text-[#4c1d95] dark:text-purple-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-[#7e22ce] dark:text-purple-400" /> Matched Job Keywords
+                                  </h4>
+                                  <div className="flex flex-wrap gap-2">
+                                    {filteredFoundKeywords.map((kw, i) => (
+                                      <span
+                                        key={`jkf-${kw}-${i}`}
+                                        className="text-[11px] font-bold px-2.5 py-1 bg-purple-500/10 border border-purple-500/30 rounded-md text-[#4c1d95] dark:text-purple-300"
+                                      >
+                                        {kw}
+                                      </span>
+                                    ))}
+                                    {filteredFoundKeywords.length === 0 && (
+                                      <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                                        No matched keywords match this filter.
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+
+                              {showMissingSection && result.atsAnalysis.jobKeywordsMissing && result.atsAnalysis.jobKeywordsMissing.length > 0 && (
+                                <div>
+                                  <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                                    <h4 className="text-[10px] font-black text-rose-600 dark:text-rose-400 uppercase tracking-wider flex items-center gap-1.5">
+                                      <XCircle className="h-3.5 w-3.5 text-rose-500" /> Missing Job Keywords
+                                    </h4>
+                                    <button
+                                      type="button"
+                                      onClick={copyMissingKeywordsForDrafting}
+                                      className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-[10px] font-bold uppercase text-rose-700 dark:text-rose-300 transition-colors duration-150 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                                    >
+                                      {hasCopiedKeywords ? (
+                                        <>
+                                          <Check className="w-3 h-3 text-[#7e22ce] dark:text-purple-400" />
+                                          <span>Copied</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Copy className="w-3 h-3" />
+                                          <span>Copy for Drafting</span>
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
+                                  <div className="flex flex-wrap gap-2">
+                                    {filteredMissingKeywords.slice(0, 12).map((kw, i) => (
+                                      <button
+                                        type="button"
+                                        key={`jkm-${kw}-${i}`}
+                                        onClick={(e) => handleMissingKeywordClick(kw, e)}
+                                        title="Click for exact sentence placement suggestion"
+                                        className="text-[11px] font-bold px-2.5 py-1 bg-rose-500/10 border border-rose-500/30 rounded-md text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 transition-colors duration-150 cursor-pointer flex items-center gap-1"
+                                      >
+                                        <span>{kw}</span>
+                                        <Wand2 className="w-3 h-3" />
+                                      </button>
+                                    ))}
+                                    {filteredMissingKeywords.length === 0 && (
+                                      <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                                        No missing keywords match this filter.
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+
+                              {showMissingSection && filteredOptimizations.length > 0 && (
+                                <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800">
+                                  <h4 className="text-[10px] font-black text-[#4c1d95] dark:text-purple-300 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                    <Wand2 className="h-3.5 w-3.5" /> Keyword Placement Phrases
+                                  </h4>
+                                  <div className="space-y-2.5">
+                                    {filteredOptimizations.map((opt, i) => (
+                                      <details
+                                        key={`ko-${opt.keyword}-${i}`}
+                                        className="group bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-3 transition-colors duration-150 hover:border-purple-500/40"
+                                      >
+                                        <summary className="text-xs font-bold text-zinc-950 dark:text-white flex items-center justify-between cursor-pointer outline-none list-none [&::-webkit-details-marker]:hidden">
+                                          <div className="flex items-center gap-2">
+                                            <span className="h-1.5 w-1.5 rounded-full bg-[#7e22ce]" />
+                                            {opt.keyword}
+                                          </div>
+                                          <ChevronDown className="h-3.5 w-3.5 text-zinc-400 transition-transform duration-150 group-open:rotate-180" />
+                                        </summary>
+                                        <div className="space-y-2 mt-3">
+                                          {opt.suggestedPhrases.map((phrase, pIdx) => (
+                                            <div
+                                              key={`phrase-${opt.keyword}-${i}-${pIdx}`}
+                                              className="group/phrase relative p-3 pr-10 rounded-lg bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-800 dark:text-zinc-300 leading-relaxed font-mono"
+                                            >
+                                              {phrase}
+                                              <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  navigator.clipboard.writeText(phrase);
+                                                  setCopiedPhraseText(phrase);
+                                                  setTimeout(() => {
+                                                    setCopiedPhraseText((cur) => (cur === phrase ? null : cur));
+                                                  }, 2000);
+                                                }}
+                                                className="absolute top-1/2 -translate-y-1/2 right-3 p-1.5 rounded-md bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 transition-colors duration-150 cursor-pointer text-zinc-600 dark:text-zinc-400"
+                                                title="Copy suggested phrase"
+                                              >
+                                                {copiedPhraseText === phrase ? (
+                                                  <Check className="h-3 w-3 text-[#7e22ce] dark:text-purple-400" />
+                                                ) : (
+                                                  <Copy className="h-3 w-3" />
+                                                )}
+                                              </button>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </details>
                                     ))}
                                   </div>
-                                </details>
-                              ))}
+                                </div>
+                              )}
                             </div>
-                          </div>
-                        )}
+                          </GlassCard>
+                        </div>
                       </div>
-                    </GlassCard>
-                  </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -7097,208 +4927,247 @@ AWS Certified Solutions Architect – Associate (2022)`;
                   </GlassCard>
 
                   <div className="grid lg:grid-cols-12 gap-8">
-                    {/* Strategic Optimization Plan */}
-                    <div id="optimization-plan" className="lg:col-span-8">
-                      <GlassCard className="p-0 overflow-hidden border border-zinc-200 dark:border-zinc-800">
-                        <div className="p-6 md:p-8 border-b border-zinc-200 dark:border-zinc-800 bg-purple-500/5">
-                          <h3 className="text-base font-black text-zinc-950 dark:text-white uppercase tracking-widest flex items-center gap-3">
-                            <TrendingUp className="h-5 w-5 text-[#4c1d95] dark:text-purple-400" />
-                            Strategic Optimization Plan
-                          </h3>
-                          <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1.5">
-                            Prioritized actions to strengthen alignment for this target role.
-                          </p>
-                        </div>
-
-                        {result.improvementPlan && (
-                          <div className="p-6 md:p-8 grid md:grid-cols-2 gap-6 bg-zinc-50 dark:bg-zinc-950/40 border-b border-zinc-200 dark:border-zinc-800">
-                            {result.improvementPlan.resumeHeadlineUpdates && result.improvementPlan.resumeHeadlineUpdates.length > 0 && (
+                    {/* Strategic Optimization Plan & Action Checklist */}
+                    {(() => {
+                      const actionSteps = [...result.atsAnalysis.recommendations, ...result.suggestions].slice(0, 6);
+                      const completedCount = actionSteps.filter((_, i) => Boolean(checkedActionItems[`plan-${i}`])).length;
+                      return (
+                        <div id="optimization-plan" className="lg:col-span-8">
+                          <GlassCard className="p-0 overflow-hidden border border-zinc-200 dark:border-zinc-800">
+                            <div className="p-6 md:p-8 border-b border-zinc-200 dark:border-zinc-800 bg-purple-500/5 flex flex-wrap items-center justify-between gap-3">
                               <div>
-                                <h4 className="text-[10px] font-black text-[#4c1d95] dark:text-purple-300 uppercase tracking-widest mb-3 flex items-center gap-2">
-                                  <Layout className="w-3.5 h-3.5" /> Title Updates
-                                </h4>
-                                <ul className="space-y-2">
-                                  {result.improvementPlan.resumeHeadlineUpdates.slice(0, 3).map((s, i) => (
-                                    <li key={`upd-headline-${s.slice(0, 15)}-${i}`} className="flex items-start gap-2 text-xs text-zinc-700 dark:text-zinc-300">
-                                      <span className="shrink-0 w-1.5 h-1.5 rounded-full bg-[#7e22ce] mt-1.5" />
-                                      <span>{s}</span>
-                                    </li>
-                                  ))}
-                                </ul>
+                                <h3 className="text-base font-black text-zinc-950 dark:text-white uppercase tracking-widest flex items-center gap-3">
+                                  <TrendingUp className="h-5 w-5 text-[#4c1d95] dark:text-purple-400" />
+                                  Action Plan Checklist
+                                </h3>
+                                <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1.5">
+                                  Check off completed edits as you refine your resume for this target role.
+                                </p>
                               </div>
-                            )}
-
-                            {result.improvementPlan.formattingFixes && result.improvementPlan.formattingFixes.length > 0 && (
-                              <div>
-                                <h4 className="text-[10px] font-black text-rose-600 dark:text-rose-400 uppercase tracking-widest mb-3 flex items-center gap-2">
-                                  <FileText className="w-3.5 h-3.5" /> Layout Fixes
-                                </h4>
-                                <ul className="space-y-2">
-                                  {result.improvementPlan.formattingFixes.slice(0, 3).map((s, i) => (
-                                    <li key={`upd-fmt-${s.slice(0, 15)}-${i}`} className="flex items-start gap-2 text-xs text-zinc-700 dark:text-zinc-300">
-                                      <span className="shrink-0 w-1.5 h-1.5 rounded-full bg-rose-500 mt-1.5" />
-                                      <span>{s}</span>
-                                    </li>
-                                  ))}
-                                </ul>
+                              <div className="px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-bold text-[#4c1d95] dark:text-purple-300 tabular-nums shrink-0">
+                                {completedCount} / {actionSteps.length} done
                               </div>
-                            )}
+                            </div>
 
-                            {result.improvementPlan.recommendedCertifications && result.improvementPlan.recommendedCertifications.length > 0 && (
-                              <div>
-                                <h4 className="text-[10px] font-black text-[#4c1d95] dark:text-purple-300 uppercase tracking-widest mb-3 flex items-center gap-2">
-                                  <Award className="w-3.5 h-3.5" /> Target Credentials
-                                </h4>
-                                <ul className="space-y-2">
-                                  {result.improvementPlan.recommendedCertifications.slice(0, 3).map((s, i) => (
-                                    <li key={`upd-cert-${s.slice(0, 15)}-${i}`} className="flex items-start gap-2 text-xs text-zinc-700 dark:text-zinc-300">
-                                      <span className="shrink-0 w-1.5 h-1.5 rounded-full bg-[#4c1d95] mt-1.5" />
-                                      <span>{s}</span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-
-                            {result.improvementPlan.projectsToHighlight && result.improvementPlan.projectsToHighlight.length > 0 && (
-                              <div>
-                                <h4 className="text-[10px] font-black text-[#7e22ce] dark:text-purple-300 uppercase tracking-widest mb-3 flex items-center gap-2">
-                                  <Briefcase className="w-3.5 h-3.5" /> Highlight Experience
-                                </h4>
-                                <ul className="space-y-2">
-                                  {result.improvementPlan.projectsToHighlight.slice(0, 3).map((s, i) => (
-                                    <li key={`upd-proj-${s.slice(0, 15)}-${i}`} className="flex items-start gap-2 text-xs text-zinc-700 dark:text-zinc-300">
-                                      <span className="shrink-0 w-1.5 h-1.5 rounded-full bg-[#7e22ce] mt-1.5" />
-                                      <span>{s}</span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="p-6 md:p-8 space-y-5">
-                          <h4 className="text-xs font-black text-zinc-950 dark:text-white uppercase tracking-widest flex items-center gap-2">
-                            <Wand2 className="h-4 w-4 text-[#7e22ce] dark:text-purple-400" /> AI Content Rewrite Suggestions
-                          </h4>
-                          {[...result.atsAnalysis.recommendations, ...result.suggestions]
-                            .slice(0, 5)
-                            .map((step, i) => (
-                              <div key={`rec-${step.slice(0, 20)}-${i}`} className="space-y-3">
-                                <div
-                                  className={`flex gap-4 p-4 md:p-5 rounded-2xl bg-zinc-50 dark:bg-zinc-950/80 border transition-colors duration-150 items-start ${
-                                    selectedRecommendation === step
-                                      ? "border-[#7e22ce] bg-purple-500/5"
-                                      : "border-zinc-200 dark:border-zinc-800 hover:border-purple-500/40"
-                                  }`}
-                                >
-                                  <div
-                                    className={`h-9 w-9 mt-0.5 shrink-0 rounded-full border border-dashed flex items-center justify-center font-black text-xs ${
-                                      selectedRecommendation === step
-                                        ? "border-[#7e22ce] bg-purple-500/20 text-[#4c1d95] dark:text-purple-300"
-                                        : "border-zinc-400 dark:border-zinc-600 text-zinc-600 dark:text-zinc-400"
-                                    }`}
-                                  >
-                                    {i + 1}
+                            {result.improvementPlan && (
+                              <div className="p-6 md:p-8 grid md:grid-cols-2 gap-6 bg-zinc-50 dark:bg-zinc-950/40 border-b border-zinc-200 dark:border-zinc-800">
+                                {result.improvementPlan.resumeHeadlineUpdates && result.improvementPlan.resumeHeadlineUpdates.length > 0 && (
+                                  <div>
+                                    <h4 className="text-[10px] font-black text-[#4c1d95] dark:text-purple-300 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                      <Layout className="w-3.5 h-3.5" /> Title Updates
+                                    </h4>
+                                    <ul className="space-y-2">
+                                      {result.improvementPlan.resumeHeadlineUpdates.slice(0, 3).map((s, i) => (
+                                        <li key={`upd-headline-${s.slice(0, 15)}-${i}`} className="flex items-start gap-2 text-xs text-zinc-700 dark:text-zinc-300">
+                                          <span className="shrink-0 w-1.5 h-1.5 rounded-full bg-[#7e22ce] mt-1.5" />
+                                          <span>{s}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
                                   </div>
-                                  <div className="flex-1 flex flex-col gap-3">
-                                    <div className="flex items-start justify-between gap-4">
-                                      <p className="text-zinc-800 dark:text-zinc-200 text-sm leading-relaxed">
-                                        {step}
-                                      </p>
-                                      {selectedRecommendation === step && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleExpandRecommendation(step)}
-                                          className="p-2 rounded-lg bg-zinc-200/70 dark:bg-zinc-800 text-[#4c1d95] dark:text-purple-300 shrink-0 transition-colors duration-150 cursor-pointer"
-                                        >
-                                          <ChevronUp className="h-4 w-4" />
-                                        </button>
-                                      )}
-                                    </div>
+                                )}
 
-                                    {selectedRecommendation !== step && (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleExpandRecommendation(step)}
-                                        className="self-start flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-[#4c1d95] dark:text-purple-300 bg-purple-500/10 hover:bg-purple-500/20 px-3.5 py-2 rounded-xl transition-colors duration-150 border border-purple-500/25 cursor-pointer"
-                                      >
-                                        <BrainCircuit className="h-3.5 w-3.5" /> Generate Actionable Example
-                                      </button>
-                                    )}
+                                {result.improvementPlan.formattingFixes && result.improvementPlan.formattingFixes.length > 0 && (
+                                  <div>
+                                    <h4 className="text-[10px] font-black text-rose-600 dark:text-rose-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                      <FileText className="w-3.5 h-3.5" /> Layout Fixes
+                                    </h4>
+                                    <ul className="space-y-2">
+                                      {result.improvementPlan.formattingFixes.slice(0, 3).map((s, i) => (
+                                        <li key={`upd-fmt-${s.slice(0, 15)}-${i}`} className="flex items-start gap-2 text-xs text-zinc-700 dark:text-zinc-300">
+                                          <span className="shrink-0 w-1.5 h-1.5 rounded-full bg-rose-500 mt-1.5" />
+                                          <span>{s}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
                                   </div>
-                                </div>
+                                )}
 
-                                {selectedRecommendation === step && (
-                                  <div className="p-5 rounded-2xl bg-zinc-100 dark:bg-[#0D0D12] border border-purple-500/25 ml-6 md:ml-12">
-                                    {isGeneratingRecDetail ? (
-                                      <div className="flex flex-col items-center justify-center py-5 space-y-3">
-                                        <Loader2 className="h-5 w-5 text-[#7e22ce] dark:text-purple-400 animate-spin" />
-                                        <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest">
-                                          Generating actionable examples...
-                                        </p>
-                                      </div>
-                                    ) : recommendationDetail ? (
-                                      <div className="space-y-5">
-                                        <div>
-                                          <h4 className="text-[10px] font-black text-[#4c1d95] dark:text-purple-300 uppercase tracking-widest mb-2 flex items-center gap-2">
-                                            <Info className="h-3.5 w-3.5" /> Context & Rationale
-                                          </h4>
-                                          <p className="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed">
-                                            {recommendationDetail.explanation}
-                                          </p>
-                                        </div>
+                                {result.improvementPlan.recommendedCertifications && result.improvementPlan.recommendedCertifications.length > 0 && (
+                                  <div>
+                                    <h4 className="text-[10px] font-black text-[#4c1d95] dark:text-purple-300 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                      <Award className="w-3.5 h-3.5" /> Target Credentials
+                                    </h4>
+                                    <ul className="space-y-2">
+                                      {result.improvementPlan.recommendedCertifications.slice(0, 3).map((s, i) => (
+                                        <li key={`upd-cert-${s.slice(0, 15)}-${i}`} className="flex items-start gap-2 text-xs text-zinc-700 dark:text-zinc-300">
+                                          <span className="shrink-0 w-1.5 h-1.5 rounded-full bg-[#4c1d95] mt-1.5" />
+                                          <span>{s}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
 
-                                        {recommendationDetail.examples && recommendationDetail.examples.length > 0 && (
-                                          <div>
-                                            <h4 className="text-[10px] font-black text-[#4c1d95] dark:text-purple-300 uppercase tracking-widest mb-2.5 flex items-center gap-2">
-                                              <TrendingUp className="h-3.5 w-3.5" /> Implementation Examples
-                                            </h4>
-                                            <div className="space-y-2.5">
-                                              {recommendationDetail.examples.map((example, eIdx) => (
-                                                <div
-                                                  key={`ex-${selectedRecommendation?.slice(0, 15)}-${eIdx}`}
-                                                  className="group/ex relative p-3.5 pr-11 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-800 dark:text-zinc-300 leading-relaxed font-mono"
-                                                >
-                                                  {example}
-                                                  <button
-                                                    type="button"
-                                                    onClick={(e) => {
-                                                      e.stopPropagation();
-                                                      navigator.clipboard.writeText(example);
-                                                      setCopiedExampleText(example);
-                                                      setTimeout(() => {
-                                                        setCopiedExampleText((cur) => (cur === example ? null : cur));
-                                                      }, 2000);
-                                                    }}
-                                                    className="absolute top-3 right-3 p-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 transition-colors duration-150 cursor-pointer text-zinc-600 dark:text-zinc-400"
-                                                    title="Copy to clipboard"
-                                                  >
-                                                    {copiedExampleText === example ? (
-                                                      <Check className="h-3.5 w-3.5 text-[#7e22ce] dark:text-purple-400" />
-                                                    ) : (
-                                                      <Copy className="h-3.5 w-3.5" />
-                                                    )}
-                                                  </button>
-                                                </div>
-                                              ))}
-                                            </div>
-                                          </div>
-                                        )}
-                                      </div>
-                                    ) : (
-                                      <div className="text-center py-4 text-rose-500 text-xs">
-                                        Failed to load details. Please try again.
-                                      </div>
-                                    )}
+                                {result.improvementPlan.projectsToHighlight && result.improvementPlan.projectsToHighlight.length > 0 && (
+                                  <div>
+                                    <h4 className="text-[10px] font-black text-[#7e22ce] dark:text-purple-300 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                      <Briefcase className="w-3.5 h-3.5" /> Highlight Experience
+                                    </h4>
+                                    <ul className="space-y-2">
+                                      {result.improvementPlan.projectsToHighlight.slice(0, 3).map((s, i) => (
+                                        <li key={`upd-proj-${s.slice(0, 15)}-${i}`} className="flex items-start gap-2 text-xs text-zinc-700 dark:text-zinc-300">
+                                          <span className="shrink-0 w-1.5 h-1.5 rounded-full bg-[#7e22ce] mt-1.5" />
+                                          <span>{s}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
                                   </div>
                                 )}
                               </div>
-                            ))}
+                            )}
+
+                            <div className="p-6 md:p-8 space-y-5">
+                              <h4 className="text-xs font-black text-zinc-950 dark:text-white uppercase tracking-widest flex items-center gap-2">
+                                <Wand2 className="h-4 w-4 text-[#7e22ce] dark:text-purple-400" /> AI Content Rewrite Checklist
+                              </h4>
+                              {actionSteps.map((step, i) => {
+                                const actionKey = `plan-${i}`;
+                                const isDone = Boolean(checkedActionItems[actionKey]);
+                                return (
+                                  <div key={`rec-${step.slice(0, 20)}-${i}`} className="space-y-3">
+                                    <div
+                                      className={`flex gap-4 p-4 md:p-5 rounded-2xl bg-zinc-50 dark:bg-zinc-950/80 border transition-colors duration-150 items-start ${
+                                        selectedRecommendation === step
+                                          ? "border-[#7e22ce] bg-purple-500/5"
+                                          : isDone
+                                            ? "border-emerald-500/35 bg-emerald-500/5"
+                                            : "border-zinc-200 dark:border-zinc-800 hover:border-purple-500/40"
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleActionItem(actionKey)}
+                                        aria-label={isDone ? "Mark action incomplete" : "Mark action complete"}
+                                        className="mt-0.5 shrink-0 text-[#4c1d95] dark:text-purple-400 hover:text-[#7e22ce] cursor-pointer"
+                                      >
+                                        {isDone ? (
+                                          <CheckSquare className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                                        ) : (
+                                          <Square className="h-5 w-5 text-zinc-400 dark:text-zinc-500" />
+                                        )}
+                                      </button>
+                                      <div className="flex-1 flex flex-col gap-3">
+                                        <div className="flex items-start justify-between gap-4">
+                                          <p
+                                            className={`text-sm leading-relaxed ${
+                                              isDone
+                                                ? "line-through text-zinc-500 dark:text-zinc-400"
+                                                : "text-zinc-800 dark:text-zinc-200"
+                                            }`}
+                                          >
+                                            {step}
+                                          </p>
+                                          {selectedRecommendation === step && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleExpandRecommendation(step)}
+                                              className="p-2 rounded-lg bg-zinc-200/70 dark:bg-zinc-800 text-[#4c1d95] dark:text-purple-300 shrink-0 transition-colors duration-150 cursor-pointer"
+                                            >
+                                              <ChevronUp className="h-4 w-4" />
+                                            </button>
+                                          )}
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          {selectedRecommendation !== step && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleExpandRecommendation(step)}
+                                              className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-[#4c1d95] dark:text-purple-300 bg-purple-500/10 hover:bg-purple-500/20 px-3 py-1.5 rounded-xl transition-colors duration-150 border border-purple-500/25 cursor-pointer whitespace-nowrap shrink-0"
+                                            >
+                                              <BrainCircuit className="h-3.5 w-3.5" /> Generate Example
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setCopilotExternalPrompt({
+                                                id: Date.now(),
+                                                prompt: `Apply this improvement directly to my resume with a patch: ${step}`,
+                                              });
+                                              setIsCopilotDrawerOpen(true);
+                                            }}
+                                            className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-white bg-[#4c1d95] hover:bg-[#7e22ce] px-3 py-1.5 rounded-xl transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+                                          >
+                                            <Wand2 className="h-3 w-3" /> Fix in Copilot
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {selectedRecommendation === step && (
+                                      <div className="p-5 rounded-2xl bg-zinc-100 dark:bg-[#0D0D12] border border-purple-500/25 ml-6 md:ml-12">
+                                        {isGeneratingRecDetail ? (
+                                          <div className="flex flex-col items-center justify-center py-5 space-y-3">
+                                            <Loader2 className="h-5 w-5 text-[#7e22ce] dark:text-purple-400 animate-spin" />
+                                            <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest">
+                                              Generating actionable examples...
+                                            </p>
+                                          </div>
+                                        ) : recommendationDetail ? (
+                                          <div className="space-y-5">
+                                            <div>
+                                              <h4 className="text-[10px] font-black text-[#4c1d95] dark:text-purple-300 uppercase tracking-widest mb-2 flex items-center gap-2">
+                                                <Info className="h-3.5 w-3.5" /> Context & Rationale
+                                              </h4>
+                                              <p className="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed">
+                                                {recommendationDetail.explanation}
+                                              </p>
+                                            </div>
+
+                                            {recommendationDetail.examples && recommendationDetail.examples.length > 0 && (
+                                              <div>
+                                                <h4 className="text-[10px] font-black text-[#4c1d95] dark:text-purple-300 uppercase tracking-widest mb-2.5 flex items-center gap-2">
+                                                  <TrendingUp className="h-3.5 w-3.5" /> Implementation Examples
+                                                </h4>
+                                                <div className="space-y-2.5">
+                                                  {recommendationDetail.examples.map((example, eIdx) => (
+                                                    <div
+                                                      key={`ex-${selectedRecommendation?.slice(0, 15)}-${eIdx}`}
+                                                      className="group/ex relative p-3.5 pr-11 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-800 dark:text-zinc-300 leading-relaxed font-mono"
+                                                    >
+                                                      {example}
+                                                      <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                          e.stopPropagation();
+                                                          navigator.clipboard.writeText(example);
+                                                          setCopiedExampleText(example);
+                                                          setTimeout(() => {
+                                                            setCopiedExampleText((cur) => (cur === example ? null : cur));
+                                                          }, 2000);
+                                                        }}
+                                                        className="absolute top-3 right-3 p-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 transition-colors duration-150 cursor-pointer text-zinc-600 dark:text-zinc-400"
+                                                        title="Copy to clipboard"
+                                                      >
+                                                        {copiedExampleText === example ? (
+                                                          <Check className="h-3.5 w-3.5 text-[#7e22ce] dark:text-purple-400" />
+                                                        ) : (
+                                                          <Copy className="h-3.5 w-3.5" />
+                                                        )}
+                                                      </button>
+                                                    </div>
+                                                  ))}
+                                                </div>
+                                              </div>
+                                            )}
+                                          </div>
+                                        ) : (
+                                          <div className="text-center py-4 text-rose-500 text-xs">
+                                            Failed to load details. Please try again.
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </GlassCard>
                         </div>
-                      </GlassCard>
-                    </div>
+                      );
+                    })()}
 
                     {/* Career Sidebar: Expert Summary & Extracted Sections */}
                     <div className="lg:col-span-4 space-y-6">
@@ -7352,12 +5221,28 @@ AWS Certified Solutions Architect – Associate (2022)`;
                           {result.interviewQuestions.map((q, idx) => (
                             <div
                               key={`iq-${q.slice(0, 20)}-${idx}`}
-                              className="p-4 rounded-xl bg-purple-500/5 border border-purple-500/25 text-zinc-800 dark:text-zinc-200 text-sm font-medium"
+                              className="p-4 rounded-xl bg-purple-500/5 border border-purple-500/25 text-zinc-800 dark:text-zinc-200 text-sm font-medium space-y-3"
                             >
-                              <span className="text-[#4c1d95] dark:text-purple-400 font-black mr-2">
-                                Q:
-                              </span>
-                              {q}
+                              <div>
+                                <span className="text-[#4c1d95] dark:text-purple-400 font-black mr-2">
+                                  Q:
+                                </span>
+                                {q}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCopilotExternalPrompt({
+                                    id: Date.now(),
+                                    prompt: `Help me draft a concise, metric-backed STAR interview answer for this question targeting ${result.careerPath?.topRole || result.targetRole || "this role"}: "${q}"`,
+                                  });
+                                  setIsCopilotDrawerOpen(true);
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-purple-500/30 hover:border-purple-500 text-[#4c1d95] dark:text-purple-300 text-[11px] font-bold transition-colors duration-150 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                              >
+                                <Wand2 className="w-3 h-3" />
+                                <span>Draft STAR Answer</span>
+                              </button>
                             </div>
                           ))}
                         </div>
@@ -7467,7 +5352,7 @@ AWS Certified Solutions Architect – Associate (2022)`;
               )}
 
               {activeStudioTab === "future" && !isExecutiveMode && (
-                <PanelErrorBoundary compact title="Year-5026 Future Intelligence Lab">
+                <PanelErrorBoundary compact title="Career Forecast Lab">
                   <FutureIntelligenceTab
                     result={result}
                     onOpenTraceDrawer={() => setIsTraceDrawerOpen(true)}
@@ -7478,14 +5363,14 @@ AWS Certified Solutions Architect – Associate (2022)`;
           )}
       </main>
 
-      <footer className="py-16 border-t border-zinc-200 dark:border-zinc-800/80 text-center mt-16 bg-zinc-50/70 dark:bg-[#09090b]/80 relative">
-        <div className="flex items-center justify-center gap-3 mb-5">
+      <footer className="py-12 border-t border-zinc-200 dark:border-zinc-800/80 text-center mt-16 bg-zinc-50/70 dark:bg-[#09090b]/80 relative">
+        <div className="flex items-center justify-center gap-3 mb-4">
           <BrainCircuit className="h-5 w-5 text-[#7e22ce] dark:text-purple-400" />
           <span className="font-display font-black text-sm uppercase tracking-widest text-zinc-900 dark:text-white">
             Executive Career Intelligence
           </span>
         </div>
-        <div className="flex justify-center mb-6">
+        <div className="flex justify-center mb-5">
           <button
             type="button"
             onClick={() => setIsPurgePromptOpen(true)}
@@ -7494,64 +5379,10 @@ AWS Certified Solutions Architect – Associate (2022)`;
             Purge Session
           </button>
         </div>
-        <div className="flex justify-center gap-8 text-[10px] font-black uppercase tracking-widest text-zinc-500 dark:text-zinc-400 mb-5">
-          <a href="#" className="hover:text-[#7e22ce] dark:hover:text-purple-400 transition-colors duration-150">
-            Privacy Priority
-          </a>
-          <a href="#" className="hover:text-[#7e22ce] dark:hover:text-purple-400 transition-colors duration-150">
-            Secure Processing
-          </a>
-          <a href="#" className="hover:text-[#7e22ce] dark:hover:text-purple-400 transition-colors duration-150">
-            Session Only
-          </a>
-        </div>
         <p className="text-zinc-500 dark:text-zinc-400 text-[10px] font-bold uppercase tracking-[0.2em]">
-          © 2026 Professional Career Intelligence. All data processed locally for this session.
+          © 2026 Executive Career Intelligence · All data processed in-session.
         </p>
       </footer>
-
-      {/* Developer Links */}
-      <div className="fixed bottom-6 right-6 md:bottom-8 md:right-8 z-[200] flex flex-col items-end gap-3">
-        <a
-          href="https://personal-portfolio--serenayt06.replit.app/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="group flex items-center gap-3 bg-white/95 dark:bg-[#111116]/95 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 px-4 py-2.5 rounded-full shadow-xl hover:border-purple-500/50 transition-colors duration-150 w-fit"
-        >
-          <span className="text-[10px] font-black text-zinc-700 dark:text-zinc-300 uppercase tracking-widest group-hover:text-[#4c1d95] dark:group-hover:text-purple-400 transition-colors duration-150">
-            Portfolio
-          </span>
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="text-[#7e22ce] dark:text-purple-400"
-          >
-            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-            <polyline points="15 3 21 3 21 9"></polyline>
-            <line x1="10" y1="14" x2="21" y2="3"></line>
-          </svg>
-        </a>
-        <a
-          href="https://www.linkedin.com/in/arjun-pv1312"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="group flex items-center gap-3 bg-white/95 dark:bg-[#111116]/95 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 px-4 py-2.5 rounded-full shadow-xl hover:border-purple-500/50 transition-colors duration-150 w-fit"
-        >
-          <span className="text-[10px] font-black text-zinc-700 dark:text-zinc-300 uppercase tracking-widest group-hover:text-[#4c1d95] dark:group-hover:text-purple-400 transition-colors duration-150">
-            LinkedIn
-          </span>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="text-[#7e22ce] dark:text-purple-400">
-            <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z" />
-          </svg>
-        </a>
-      </div>
 
       {/* Floating ATS Gap Copilot Trigger & Synchronized Slide-Over Drawer */}
       {result && !isResumeBuilderOpen && (
