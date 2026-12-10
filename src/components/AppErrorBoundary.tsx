@@ -1,5 +1,6 @@
 import React from "react";
 import { AlertTriangle, RefreshCcw, RotateCcw } from "lucide-react";
+import { clearSessionStorageKeys } from "../utils/sessionPrivacy";
 
 interface AppErrorBoundaryProps {
   children: React.ReactNode;
@@ -42,13 +43,7 @@ export class AppErrorBoundary extends React.Component<
   };
 
   handleHardReset = () => {
-    try {
-      sessionStorage.removeItem("current_analysis_result");
-      sessionStorage.removeItem("current_linkedin_trust_report");
-      sessionStorage.removeItem("current_linkedin_trust_score");
-    } catch {
-      // ignore storage errors
-    }
+    clearSessionStorageKeys();
     if (this.props.onResetSession) {
       this.props.onResetSession();
     }

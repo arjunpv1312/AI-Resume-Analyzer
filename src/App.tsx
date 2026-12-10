@@ -89,6 +89,7 @@ import {
 } from "./components/PdfAnnotatorPanel";
 import { exportAnalysisToExcel } from "./utils/excelExport";
 import { toSafeExternalHref } from "./utils/safeUrl";
+import { purgeBrowserSessionStorage } from "./utils/sessionPrivacy";
 import {
   AnalysisResult,
   AtsChatMessage,
@@ -120,6 +121,21 @@ const ROLE_PRESETS: { label: string; jd: string }[] = [
   {
     label: "Product Manager",
     jd: "Senior Product Manager\nRequirements: 5+ years leading cross-functional B2B/SaaS product roadmaps, OKRs, PRDs, user research, funnel analytics, SQL/experimentation, stakeholder alignment, and go-to-market launches.",
+  },
+];
+
+const createInitialCopilotMessages = (): AtsChatMessage[] => [
+  {
+    id: "copilot_init",
+    role: "model",
+    text: "I scanned your resume against the target role. Ask what is missing for a crisp breakdown, or click any quick gap check to get one-click resume fixes.",
+    timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    persona: "scanner",
+    modelUsed: "gemini-4-hydrogen",
+    followUpPrompts: [
+      "Find what is missing for this job",
+      "Fix my weakest bullets",
+    ],
   },
 ];
 
@@ -203,7 +219,11 @@ export default function App() {
   });
   useEffect(() => {
     try {
-      localStorage.setItem("ats_action_checklist_v1", JSON.stringify(checkedActionItems));
+      if (Object.keys(checkedActionItems).length === 0) {
+        localStorage.removeItem("ats_action_checklist_v1");
+      } else {
+        localStorage.setItem("ats_action_checklist_v1", JSON.stringify(checkedActionItems));
+      }
     } catch {
       // ignore storage quota failures
     }
@@ -529,20 +549,9 @@ export default function App() {
   const [isResumeBuilderOpen, setIsResumeBuilderOpen] = useState(false);
   const [isCopilotDrawerOpen, setIsCopilotDrawerOpen] = useState(false);
   const [sharedResumeData, setSharedResumeData] = useState<AtsResumeData | null>(null);
-  const [sharedChatMessages, setSharedChatMessages] = useState<AtsChatMessage[]>([
-    {
-      id: "copilot_init",
-      role: "model",
-      text: "I scanned your resume against the target role. Ask what is missing for a crisp breakdown, or click any quick gap check to get one-click resume fixes.",
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      persona: "scanner",
-      modelUsed: "gemini-4-hydrogen",
-      followUpPrompts: [
-        "Find what is missing for this job",
-        "Fix my weakest bullets",
-      ],
-    },
-  ]);
+  const [sharedChatMessages, setSharedChatMessages] = useState<AtsChatMessage[]>(
+    createInitialCopilotMessages
+  );
   const [sharedChatPersona, setSharedChatPersona] = useState<AtsChatPersona>("scanner");
   const [sharedChatModelMode, setSharedChatModelMode] = useState<AtsChatModelMode>("auto");
   const [pendingPatchToApply, setPendingPatchToApply] = useState<{
@@ -1055,33 +1064,60 @@ export default function App() {
     }
     setIsAnalyzing(false);
 
-    // Explicitly unsetting all sensitive variables for garbage collection
+    // Wipe all sensitive sessionStorage & localStorage keys (preserves UI theme preference only)
+    purgeBrowserSessionStorage();
+
+    // Explicitly reset all sensitive React state & open modals/drawers
     setFile(null);
     setPastedResumeText("");
+    setResumeInputMode("file");
     setResult(null);
     setJobDescription("");
+    setLinkedinUrl("");
+    setLinkedinData("");
+    setLinkedInTrustScore(null);
+    setLinkedInTrustReport(null);
     setPortfolioUrl("");
     setPortfolioVerification(null);
+    setHistory([]);
+    setActiveVersionId(null);
+    setCompareIds([]);
+    setDraftNameInput("");
+    setIsSavingDraftInline(false);
+    setStickyNotes([]);
+    setHighlights([]);
+    setPageSummaries({});
     setBatchUndoSnapshot(null);
     setError(null);
     setSharedResumeData(null);
+    setSharedChatMessages(createInitialCopilotMessages());
     setPendingPatchToApply(null);
+    setCopilotExternalPrompt(null);
     setCheckedActionItems({});
-    try {
-      localStorage.removeItem("ats_action_checklist_v1");
-    } catch {
-      // ignore
-    }
+    setClientTraces([]);
+    setSelectedRecommendation(null);
+    setRecommendationDetail(null);
+    setSelectedMissingKeyword(null);
+    setKeywordHelperAnchor(null);
+    setSelectedSkillToFrame(null);
+    setSkillSearchQuery("");
+    setSkillStatusFilter("all");
+    setActiveStudioTab("scorecard");
+
     setIsCopilotDrawerOpen(false);
+    setIsHistoryOpen(false);
+    setIsComparisonModalOpen(false);
+    setIsPdfPreviewOpen(false);
+    setIsResumeBuilderOpen(false);
+    setIsLinkedInModalOpen(false);
+    setIsConnectLinkedInModalOpen(false);
+    setIsLinkedInVerificationModalOpen(false);
+    setIsShareTrustScoreOpen(false);
+    setIsTrustScoreWalkthroughOpen(false);
+    setIsExportMenuOpen(false);
+    setIsTraceDrawerOpen(false);
     setIsSessionPurged(true);
     setIsPurgePromptOpen(false);
-
-    // Attempt to hint manual GC if available (non-standard but useful in some envs)
-    if ((window as any).gc) {
-      try {
-        (window as any).gc();
-      } catch (e) {}
-    }
 
     if (purgeTimeoutRef.current) clearTimeout(purgeTimeoutRef.current);
     purgeTimeoutRef.current = setTimeout(() => {
@@ -1826,8 +1862,9 @@ export default function App() {
                 </div>
                 <p className="text-sm text-zinc-600 dark:text-zinc-300 font-medium leading-relaxed">
                   Are you sure you want to permanently delete all session data?
-                  This action cannot be undone and you will lose all analysis
-                  history and uploaded files.
+                  This removes your active resume, job description, saved browser
+                  drafts, autosave cache, LinkedIn profile details, and copilot
+                  history from this browser.
                 </p>
                 <div className="grid grid-cols-2 gap-4">
                   <button
@@ -2045,7 +2082,7 @@ export default function App() {
               className="fixed top-24 left-1/2 -translate-x-1/2 z-[100] bg-zinc-950 dark:bg-violet-700 text-white border border-violet-500/40 px-8 py-3 rounded-2xl shadow-2xl flex items-center gap-3 font-black uppercase tracking-widest text-xs"
             >
               <ShieldCheck className="h-5 w-5 text-violet-300" />
-              Memory Purged Successfully
+              Session &amp; Local Drafts Purged
             </div>
           )}
 
@@ -5380,7 +5417,7 @@ AWS Certified Solutions Architect – Associate (2022)`;
           </button>
         </div>
         <p className="text-zinc-500 dark:text-zinc-400 text-[10px] font-bold uppercase tracking-[0.2em]">
-          © 2026 Executive Career Intelligence · All data processed in-session.
+          © 2026 Executive Career Intelligence · Browser-local drafts with one-click session purge.
         </p>
       </footer>
 

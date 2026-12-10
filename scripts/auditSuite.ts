@@ -17,6 +17,12 @@ import {
 } from "../server/ssrfGuard";
 import { runCareerMonteCarloSimulation } from "../src/utils/monteCarloClient";
 import { toSafeExternalHref } from "../src/utils/safeUrl";
+import {
+  SENSITIVE_SESSION_STORAGE_KEYS,
+  SENSITIVE_LOCAL_STORAGE_KEYS,
+  clearSessionStorageKeys,
+  purgeBrowserSessionStorage,
+} from "../src/utils/sessionPrivacy";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://127.0.0.1:3000";
 
@@ -90,6 +96,52 @@ async function runSuite() {
     for (const payload of evilPayloads) {
       assert.equal(toSafeExternalHref(payload), null, `Should block payload: ${String(payload)}`);
     }
+  });
+
+  await testCase("Privacy/SessionPurge", "purgeBrowserSessionStorage wipes all sensitive sessionStorage & localStorage keys while preserving theme", () => {
+    const createMockStore = (initial: Record<string, string>) => {
+      const map = new Map<string, string>(Object.entries(initial));
+      return {
+        map,
+        removeItem(key: string) {
+          map.delete(key);
+        },
+      };
+    };
+
+    const sessionInit: Record<string, string> = {};
+    for (const k of SENSITIVE_SESSION_STORAGE_KEYS) sessionInit[k] = "sensitive-session-data";
+    const localInit: Record<string, string> = { resume_analyzer_theme: "figma-dark" };
+    for (const k of SENSITIVE_LOCAL_STORAGE_KEYS) localInit[k] = "sensitive-local-data";
+
+    const mockSession = createMockStore(sessionInit);
+    const mockLocal = createMockStore(localInit);
+
+    const summary = purgeBrowserSessionStorage({
+      sessionStore: mockSession,
+      localStore: mockLocal,
+    });
+
+    assert.equal(summary.clearedSessionKeys.length, SENSITIVE_SESSION_STORAGE_KEYS.length);
+    assert.equal(summary.clearedLocalKeys.length, SENSITIVE_LOCAL_STORAGE_KEYS.length);
+    assert.equal(mockSession.map.size, 0, "All sensitive sessionStorage keys must be deleted");
+    assert.equal(mockLocal.map.size, 1, "Only non-sensitive theme key may remain in localStorage");
+    assert.equal(mockLocal.map.get("resume_analyzer_theme"), "figma-dark");
+
+    // Verify clearSessionStorageKeys also clears all 7 session keys cleanly and tolerates throwing storage
+    const errSession = createMockStore({ current_analysis_result: "x", current_job_description: "y" });
+    const cleared = clearSessionStorageKeys(errSession);
+    assert.equal(cleared.length, SENSITIVE_SESSION_STORAGE_KEYS.length);
+    assert.equal(errSession.map.size, 0);
+
+    const throwingStore = {
+      removeItem() {
+        throw new Error("SecurityError: storage disabled");
+      },
+    };
+    assert.doesNotThrow(() =>
+      purgeBrowserSessionStorage({ sessionStore: throwingStore, localStore: throwingStore })
+    );
   });
 
   // =========================================================================

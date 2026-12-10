@@ -169,7 +169,12 @@ export const LinkedInVerificationModal: React.FC<
     return { ...DEFAULT_WEIGHTS };
   });
 
+  const hasMountedWeightsRef = useRef(false);
   useEffect(() => {
+    if (!hasMountedWeightsRef.current) {
+      hasMountedWeightsRef.current = true;
+      return;
+    }
     try {
       localStorage.setItem(WEIGHT_STORAGE_KEY, JSON.stringify(weights));
     } catch {
@@ -178,8 +183,8 @@ export const LinkedInVerificationModal: React.FC<
   }, [weights]);
 
   useEffect(() => {
-    if (initialLinkedinUrl) setLinkedinUrl(initialLinkedinUrl);
-    if (initialLinkedinData) setProfileText(initialLinkedinData);
+    setLinkedinUrl(initialLinkedinUrl || "");
+    setProfileText(initialLinkedinData || "");
   }, [initialLinkedinUrl, initialLinkedinData, isOpen]);
 
   const candidateInfo = useMemo(() => {
@@ -563,7 +568,12 @@ export const LinkedInVerificationModal: React.FC<
     ];
   });
 
+  const hasMountedAuditsRef = useRef(false);
   useEffect(() => {
+    if (!hasMountedAuditsRef.current) {
+      hasMountedAuditsRef.current = true;
+      return;
+    }
     try {
       localStorage.setItem(AUDIT_HISTORY_STORAGE_KEY, JSON.stringify(pastAudits));
     } catch {
