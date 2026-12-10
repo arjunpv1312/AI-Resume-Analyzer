@@ -30,6 +30,17 @@ import {
   validateUploadedFileBuffer,
 } from "../server/uploadValidator";
 import {
+  MAX_PDF_PAGES,
+  MAX_EXTRACTED_TEXT_CHARS,
+  OcrConcurrencyLimiter,
+  OcrBusyError,
+  OcrTimeoutError,
+  DocumentResourceLimitError,
+  checkImageResourceLimits,
+  checkDocxResourceLimits,
+  clampExtractedText,
+} from "../server/ocrResourceGuard";
+import {
   SENSITIVE_SESSION_STORAGE_KEYS,
   SENSITIVE_LOCAL_STORAGE_KEYS,
   clearSessionStorageKeys,
@@ -770,6 +781,131 @@ async function runSuite() {
     const docxRes = validateUploadedFileBuffer(docxBuf, "application/zip", "resume.docx");
     assert.equal(docxRes.valid, true);
     assert.equal(docxRes.kind, "docx");
+  });
+
+  await testCase("Security/OcrResourceGuard", "OcrConcurrencyLimiter enforces concurrency/queue caps, timeouts + worker termination, and image/DOCX resource limits", async () => {
+    const limiter = new OcrConcurrencyLimiter({
+      maxConcurrent: 2,
+      maxQueue: 1,
+      workerTimeoutMs: 120,
+      queueWaitTimeoutMs: 1000,
+    });
+
+    let releaseFirst!: () => void;
+    let releaseSecond!: () => void;
+    const p1Done = new Promise<void>((r) => { releaseFirst = r; });
+    const p2Done = new Promise<void>((r) => { releaseSecond = r; });
+    let terminatedCount = 0;
+
+    const makeWorker = (gate?: Promise<void>) => async () => ({
+      recognize: async () => {
+        if (gate) await gate;
+        return { data: { text: "ok" } };
+      },
+      terminate: async () => {
+        terminatedCount++;
+      },
+    });
+
+    // Saturate 2 active slots + 1 queued waiter = capacity 3; 4th must fail fast with OcrBusyError
+    const t1 = limiter.runOcrWorker(makeWorker(p1Done), (w) => w.recognize(null));
+    const t2 = limiter.runOcrWorker(makeWorker(p2Done), (w) => w.recognize(null));
+    // Yield microtask so t1 and t2 enter activeCount before t3/t4 check stats
+    await new Promise((r) => setTimeout(r, 10));
+    const t3 = limiter.runOcrWorker(makeWorker(), (w) => w.recognize(null));
+
+    assert.deepEqual(limiter.getStats(), { activeCount: 2, queuedCount: 1 });
+    await assert.rejects(
+      () => limiter.runOcrWorker(makeWorker(), (w) => w.recognize(null)),
+      (err: unknown) => err instanceof OcrBusyError
+    );
+
+    releaseFirst();
+    releaseSecond();
+    const resultsOcr = await Promise.all([t1, t2, t3]);
+    assert.equal(resultsOcr.length, 3);
+    assert.deepEqual(limiter.getStats(), { activeCount: 0, queuedCount: 0 });
+    assert.equal(terminatedCount, 3, "Every completed OCR worker must be terminated");
+
+    // Timeout enforcement & guaranteed worker termination even on hung recognize()
+    let hungTerminated = false;
+    await assert.rejects(
+      () =>
+        limiter.runOcrWorker(
+          async () => ({
+            recognize: () => new Promise(() => {}), // never resolves
+            terminate: async () => {
+              hungTerminated = true;
+            },
+          }),
+          (w) => w.recognize(null)
+        ),
+      (err: unknown) => err instanceof OcrTimeoutError
+    );
+    assert.equal(hungTerminated, true, "Timed-out OCR worker must be terminated");
+    assert.deepEqual(limiter.getStats(), { activeCount: 0, queuedCount: 0 });
+
+    // PNG IHDR dimension bomb guard (30,000 x 30,000)
+    const pngBomb = Buffer.alloc(24);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(pngBomb, 0);
+    Buffer.from("IHDR", "ascii").copy(pngBomb, 12);
+    pngBomb.writeUInt32BE(30000, 16);
+    pngBomb.writeUInt32BE(30000, 20);
+    assert.throws(() => checkImageResourceLimits(pngBomb), DocumentResourceLimitError);
+
+    // Valid PNG IHDR passes
+    pngBomb.writeUInt32BE(1200, 16);
+    pngBomb.writeUInt32BE(1600, 20);
+    assert.doesNotThrow(() => checkImageResourceLimits(pngBomb));
+
+    // DOCX ZIP Central Directory bomb (claiming 150 MB uncompressed inside small buffer)
+    const zipBomb = Buffer.alloc(128);
+    Buffer.from([0x50, 0x4b, 0x03, 0x04]).copy(zipBomb, 0);
+    Buffer.from([0x50, 0x4b, 0x01, 0x02]).copy(zipBomb, 40);
+    zipBomb.writeUInt32LE(150 * 1024 * 1024, 40 + 24);
+    assert.throws(() => checkDocxResourceLimits(zipBomb), DocumentResourceLimitError);
+
+    // Valid DOCX passes resource check
+    const validDocx = new Document({ sections: [{ children: [new Paragraph("Unit test DOCX resume")] }] });
+    const unitDocxBuf = await Packer.toBuffer(validDocx);
+    assert.doesNotThrow(() => checkDocxResourceLimits(unitDocxBuf));
+
+    // Extracted text length cap
+    const huge = "a".repeat(MAX_EXTRACTED_TEXT_CHARS + 5000);
+    assert.equal(clampExtractedText(huge).length, MAX_EXTRACTED_TEXT_CHARS);
+  });
+
+  await testCase("API/ResourceDoS", `Live /api/analyze blocks >${MAX_PDF_PAGES}-page PDFs and PNG dimension bombs with 400`, async () => {
+    // 1. 35-page PDF (> MAX_PDF_PAGES) rejected with 400
+    {
+      const pdfDoc = await PDFDocument.create();
+      const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+      for (let p = 0; p < MAX_PDF_PAGES + 5; p++) {
+        const page = pdfDoc.addPage([600, 400]);
+        if (p === 0) page.drawText("Resume page 1", { x: 36, y: 350, size: 11, font });
+      }
+      const pdfBytes = await pdfDoc.save({ useObjectStreams: false });
+      const fd = new FormData();
+      fd.append("resume", new Blob([pdfBytes], { type: "application/pdf" }), "oversized_pages.pdf");
+      const res = await fetch(`${BASE_URL}/api/analyze`, { method: "POST", body: fd });
+      assert.equal(res.status, 400, "Oversized page-count PDF must be rejected with 400");
+      const data = await res.json();
+      assert.ok(String(data.error || "").includes(`${MAX_PDF_PAGES} pages`));
+    }
+
+    // 2. PNG 30000x30000 dimension bomb rejected immediately with 400 before OCR
+    {
+      const pngBomb = Buffer.alloc(32);
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(pngBomb, 0);
+      pngBomb.writeUInt32BE(13, 8);
+      Buffer.from("IHDR", "ascii").copy(pngBomb, 12);
+      pngBomb.writeUInt32BE(30000, 16);
+      pngBomb.writeUInt32BE(30000, 20);
+      const fd = new FormData();
+      fd.append("resume", new Blob([pngBomb], { type: "image/png" }), "bomb.png");
+      const res = await fetch(`${BASE_URL}/api/analyze`, { method: "POST", body: fd });
+      assert.equal(res.status, 400, "PNG dimension bomb must be rejected with 400");
+    }
   });
 
   await testCase("API/SVG_XSS", "trust-badge.svg escapes XML XSS vectors, clamps scores, and sets CSP sandbox + nosniff", async () => {

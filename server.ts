@@ -34,6 +34,19 @@ import {
   resolveUploadKind,
   validateUploadedFileBuffer,
 } from "./server/uploadValidator";
+import {
+  MAX_PDF_PAGES,
+  MAX_DOC_PARSE_TIMEOUT_MS,
+  OcrConcurrencyLimiter,
+  OcrBusyError,
+  OcrTimeoutError,
+  DocumentResourceLimitError,
+  DocumentParseTimeoutError,
+  checkImageResourceLimits,
+  checkDocxResourceLimits,
+  clampExtractedText,
+  withTimeout,
+} from "./server/ocrResourceGuard";
 
 // Universal Secret Redaction Helper: Prevents any API keys, credentials, or tokens from ever leaking
 function redactSecrets(input: any, seen = new WeakSet<object>(), depth = 0): any {
@@ -308,6 +321,8 @@ async function startServer() {
       };
       next();
     });
+
+    const ocrLimiter = new OcrConcurrencyLimiter();
 
     // Multer setup with strict allowlist and size caps
     const upload = multer({
@@ -872,16 +887,15 @@ async function startServer() {
 
           try {
             if (uploadKind === "image") {
+              checkImageResourceLimits(file.buffer);
               console.log(
-                `[${requestId}] Image file detected (${file.mimetype}). Launching Tesseract OCR engine...`,
+                `[${requestId}] Image file detected (${file.mimetype}). Queuing bounded Tesseract OCR engine...`,
               );
-              const worker = await createWorker("eng");
-              try {
-                const ocrResult = await worker.recognize(file.buffer);
-                text = ocrResult.data.text || "";
-              } finally {
-                await worker.terminate().catch(() => {});
-              }
+              const ocrResult = await ocrLimiter.runOcrWorker(
+                () => createWorker("eng"),
+                (worker) => worker.recognize(file.buffer),
+              );
+              text = ocrResult?.data?.text || "";
               pageCount = 1;
               ocrUsed = true;
               isScannedPdf = true;
@@ -889,24 +903,34 @@ async function startServer() {
                 `[${requestId}] Image OCR complete. Extracted ${text.length} characters.`,
               );
             } else if (uploadKind === "pdf") {
-              console.log(`[${requestId}] Parsing PDF...`);
+              console.log(`[${requestId}] Parsing PDF (max ${MAX_PDF_PAGES} pages)...`);
               const pdfParser =
                 typeof pdf === "function" ? pdf : pdf.default || pdf;
-              const data = await pdfParser(Uint8Array.from(file.buffer));
-              text = data.text || "";
+              const data = await withTimeout<any>(
+                pdfParser(Uint8Array.from(file.buffer), { max: MAX_PDF_PAGES + 1 }),
+                MAX_DOC_PARSE_TIMEOUT_MS,
+                () => new DocumentParseTimeoutError("PDF parsing exceeded the allowed time limit."),
+              );
               pageCount = data.numpages || 1;
+              if (pageCount > MAX_PDF_PAGES) {
+                throw new DocumentResourceLimitError(
+                  `PDF exceeds maximum allowed resume length of ${MAX_PDF_PAGES} pages (uploaded document has ${pageCount} pages).`,
+                );
+              }
+              text = data.text || "";
 
               // Check if PDF contains no selectable text (scanned PDF)
               if (!text || text.trim().length < 60) {
                 console.log(
-                  `[${requestId}] PDF contains sparse text (${text.trim().length} chars). Scanned PDF detected! Running Tesseract OCR engine fallback...`,
+                  `[${requestId}] PDF contains sparse text (${text.trim().length} chars). Scanned PDF detected! Running bounded Tesseract OCR fallback...`,
                 );
-                let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
                 try {
-                  worker = await createWorker("eng");
-                  const ocrResult = await worker.recognize(file.buffer);
+                  const ocrResult = await ocrLimiter.runOcrWorker(
+                    () => createWorker("eng"),
+                    (worker) => worker.recognize(file.buffer),
+                  );
                   if (
-                    ocrResult.data.text &&
+                    ocrResult?.data?.text &&
                     ocrResult.data.text.trim().length > text.trim().length
                   ) {
                     text = ocrResult.data.text;
@@ -918,20 +942,19 @@ async function startServer() {
                   }
                 } catch (ocrErr: any) {
                   console.warn(
-                    `[${requestId}] Tesseract OCR fallback failed:`,
+                    `[${requestId}] Tesseract OCR fallback skipped/failed:`,
                     redactSecrets(ocrErr?.message || ocrErr),
                   );
-                } finally {
-                  if (worker) {
-                    await worker.terminate().catch(() => {});
-                  }
                 }
               }
             } else if (uploadKind === "docx") {
+              checkDocxResourceLimits(file.buffer);
               console.log(`[${requestId}] Parsing DOCX...`);
-              const data = await mammoth.extractRawText({
-                buffer: file.buffer,
-              });
+              const data = await withTimeout(
+                mammoth.extractRawText({ buffer: file.buffer }),
+                MAX_DOC_PARSE_TIMEOUT_MS,
+                () => new DocumentParseTimeoutError("DOCX parsing exceeded the allowed time limit."),
+              );
               text = data.value;
               pageCount = Math.ceil(text.split(/\s+/).length / 500);
             } else {
@@ -939,7 +962,22 @@ async function startServer() {
               text = file.buffer.toString("utf-8");
               pageCount = Math.ceil(text.split(/\s+/).length / 500);
             }
+
+            text = clampExtractedText(text);
           } catch (err: any) {
+            if (err instanceof DocumentResourceLimitError) {
+              console.warn(`[${requestId}] Document resource guard triggered: ${err.message}`);
+              return res.status(400).json({ error: err.message });
+            }
+            if (err instanceof OcrBusyError) {
+              console.warn(`[${requestId}] OCR limiter busy: ${err.message}`);
+              res.set("Retry-After", String(err.retryAfterSec));
+              return res.status(503).json({ error: err.message });
+            }
+            if (err instanceof OcrTimeoutError || err instanceof DocumentParseTimeoutError) {
+              console.warn(`[${requestId}] Extraction timeout: ${err.message}`);
+              return res.status(504).json({ error: err.message });
+            }
             console.error(`[${requestId}] Text extraction error:`, redactSecrets(err?.message || err));
             return res.status(500).json({
               error: "Failed to extract text from file. Please verify the file is not corrupted or password-protected.",
