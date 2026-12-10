@@ -25,6 +25,11 @@ import {
   verifyPublicUrlWithDns,
   validateSafeGroundingUri,
 } from "./server/ssrfGuard";
+import {
+  buildHelmetConfig,
+  createApiOriginGuardMiddleware,
+  sanitizeRequestLogPath,
+} from "./server/securityMiddleware";
 
 // Universal Secret Redaction Helper: Prevents any API keys, credentials, or tokens from ever leaking
 function redactSecrets(input: any, seen = new WeakSet<object>(), depth = 0): any {
@@ -99,15 +104,15 @@ async function startServer() {
     });
 
     // Middlewares
-    app.use(
-      helmet({
-        contentSecurityPolicy: false,
-        crossOriginEmbedderPolicy: false,
-        crossOriginOpenerPolicy: false,
-        crossOriginResourcePolicy: false,
-        frameguard: false,
-      })
-    ); // Disabled CSP and frameguard for iframe preview compatibility
+    const isProduction = process.env.NODE_ENV === "production";
+    app.use(helmet(buildHelmetConfig(isProduction)));
+    app.use((_req, res, next) => {
+      res.setHeader(
+        "Permissions-Policy",
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+      );
+      next();
+    });
     app.use(express.json({ limit: "2mb" }));
     app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 
@@ -136,24 +141,28 @@ async function startServer() {
       return false;
     }
 
+    const apiOriginGuard = createApiOriginGuardMiddleware(process.env.APP_URL);
+
     app.use("/api/", (req, res, next) => {
-      return limiter(req, res, () => {
-        if (
-          req.method !== "GET" &&
-          req.method !== "HEAD" &&
-          req.is("application/json") &&
-          req.body !== undefined &&
-          (req.body === null || typeof req.body !== "object" || Array.isArray(req.body))
-        ) {
-          return res.status(400).json({ error: "Request body must be a JSON object." });
-        }
-        if (
-          hasDangerousObjectStructure(req.body) ||
-          hasDangerousObjectStructure(req.query)
-        ) {
-          return res.status(400).json({ error: "Invalid payload structure detected." });
-        }
-        return next();
+      return apiOriginGuard(req, res, () => {
+        return limiter(req, res, () => {
+          if (
+            req.method !== "GET" &&
+            req.method !== "HEAD" &&
+            req.is("application/json") &&
+            req.body !== undefined &&
+            (req.body === null || typeof req.body !== "object" || Array.isArray(req.body))
+          ) {
+            return res.status(400).json({ error: "Request body must be a JSON object." });
+          }
+          if (
+            hasDangerousObjectStructure(req.body) ||
+            hasDangerousObjectStructure(req.query)
+          ) {
+            return res.status(400).json({ error: "Invalid payload structure detected." });
+          }
+          return next();
+        });
       });
     });
 
@@ -179,11 +188,12 @@ async function startServer() {
         .trim();
     }
 
-    // Anonymized API Request Logger (skip Vite dev module/asset requests)
+    // Anonymized API Request Logger (strips query strings & CRLF bytes to avoid token/PII leakage)
     app.use((req, res, next) => {
       const timestamp = new Date().toISOString();
-      if (req.url.startsWith("/api")) {
-        console.log(`[REQUEST] ${timestamp} - ${req.method} ${req.url}`);
+      const safePath = sanitizeRequestLogPath(req.originalUrl || req.url);
+      if (safePath.startsWith("/api")) {
+        console.log(`[REQUEST] ${timestamp} - ${req.method} ${safePath}`);
       }
       res.set("X-Server-Timestamp", timestamp);
       next();
@@ -1246,7 +1256,7 @@ async function startServer() {
           const rawAi = aiResponse?.text || "{}";
           parsedProfile = extractSafeJson(rawAi);
         } catch (aiErr: any) {
-          console.warn("[LINKEDIN RETRIEVAL] AI fallback used due to API state:", aiErr?.message);
+          console.warn("[LINKEDIN RETRIEVAL] AI fallback used due to API state:", redactSecrets(aiErr?.message || aiErr));
           const fallbackName = username.replace(/[-_.]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
           parsedProfile = {
             name: fallbackName,
@@ -2021,7 +2031,7 @@ async function startServer() {
         } catch (aiErr: any) {
           console.warn(
             "[GENERATE-ANALYSIS] Gemini API unavailable/quota-limited; synthesizing via Calibrated Neural-Heuristic Engine:",
-            aiErr?.message || aiErr
+            redactSecrets(aiErr?.message || aiErr)
           );
         }
 
@@ -2232,7 +2242,7 @@ Return strictly a valid JSON object matching this schema:
           const parsed = extractSafeJson(textResponse);
           return res.json(parsed);
         } catch (aiErr: any) {
-          console.warn("[GENERATE-ATS-RESUME] Using calibrated deterministic builder:", aiErr?.message);
+          console.warn("[GENERATE-ATS-RESUME] Using calibrated deterministic builder:", redactSecrets(aiErr?.message || aiErr));
           const lines = resumeText.split("\n").map((l: string) => l.trim()).filter(Boolean);
           const candidateName = (lines[0] && lines[0].length < 50 ? lines[0] : "Candidate Name").replace(/[|•]/g, "").trim();
           const emailMatch = resumeText.match(/[\w.-]+@([\w-]+\.)+[\w-]{2,6}/);

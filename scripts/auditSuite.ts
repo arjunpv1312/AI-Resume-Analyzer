@@ -15,6 +15,11 @@ import {
   verifyPublicUrlWithDns,
   validateSafeGroundingUri,
 } from "../server/ssrfGuard";
+import {
+  buildHelmetConfig,
+  isAllowedApiOrigin,
+  sanitizeRequestLogPath,
+} from "../server/securityMiddleware";
 import { runCareerMonteCarloSimulation } from "../src/utils/monteCarloClient";
 import { toSafeExternalHref } from "../src/utils/safeUrl";
 import {
@@ -311,6 +316,31 @@ async function runSuite() {
     }
   });
 
+  await testCase("Security/MiddlewareUnit", "isAllowedApiOrigin, sanitizeRequestLogPath, and buildHelmetConfig enforce strict origin/log/CSP rules", () => {
+    assert.equal(isAllowedApiOrigin({ host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000" }), true);
+    assert.equal(isAllowedApiOrigin({ host: "127.0.0.1:3000", origin: "http://localhost:3000" }), true);
+    assert.equal(
+      isAllowedApiOrigin({
+        host: "127.0.0.1:3000",
+        "x-forwarded-host": "ais-dev-demo.run.app",
+        origin: "https://ais-dev-demo.run.app",
+      }),
+      true
+    );
+    assert.equal(isAllowedApiOrigin({ host: "127.0.0.1:3000" }), true);
+    assert.equal(isAllowedApiOrigin({ host: "127.0.0.1:3000", origin: "https://evil.example.com" }), false);
+    assert.equal(isAllowedApiOrigin({ host: "127.0.0.1:3000", origin: "null" }), false);
+    assert.equal(isAllowedApiOrigin({ host: "127.0.0.1:3000", referer: "https://evil.example.com/csrf.html" }), false);
+    assert.equal(isAllowedApiOrigin({ host: "127.0.0.1:3000", origin: "not-a-valid-url" }), false);
+
+    assert.equal(sanitizeRequestLogPath("/api/linkedin/trust-badge.svg?token=secret123&score=99"), "/api/linkedin/trust-badge.svg");
+    assert.equal(sanitizeRequestLogPath("/api/health\r\n[FORGED] ADMIN_LOGIN"), "/api/health[FORGED] ADMIN_LOGIN");
+
+    const prodHelmet = buildHelmetConfig(true) as any;
+    assert.deepEqual(prodHelmet.contentSecurityPolicy.directives.scriptSrc, ["'self'"]);
+    assert.deepEqual(prodHelmet.contentSecurityPolicy.directives.objectSrc, ["'none'"]);
+  });
+
   // =========================================================================
   // 5. LIVE API CONTRACT, INJECTION, SSRF, UPLOAD & XSS VERIFICATION
   // =========================================================================
@@ -319,6 +349,54 @@ async function runSuite() {
     assert.equal(res.status, 200);
     assert.equal(res.json?.status, "ok");
     assert.ok(res.headers.get("x-ratelimit-remaining") !== null, "Missing X-RateLimit-Remaining");
+  });
+
+  await testCase("API/SecurityHeaders_OriginGuard", "Live endpoints emit hardened CSP/Permissions-Policy headers and block cross-origin/null-origin mutations", async () => {
+    const healthRes = await httpJson("/api/health");
+    assert.equal(healthRes.status, 200);
+    const csp = healthRes.headers.get("content-security-policy") || "";
+    assert.ok(csp.includes("object-src 'none'"), `Missing object-src 'none' in CSP: ${csp}`);
+    assert.ok(csp.includes("frame-ancestors"), `Missing frame-ancestors in CSP: ${csp}`);
+    assert.ok(!csp.includes("upgrade-insecure-requests"), "CSP must not force upgrade-insecure-requests on local HTTP");
+    assert.equal(healthRes.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(healthRes.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+    assert.ok((healthRes.headers.get("permissions-policy") || "").includes("camera=()"));
+    assert.equal(healthRes.headers.get("x-powered-by"), null);
+
+    // Cross-origin POST rejected -> 403
+    const crossOriginRes = await httpJson("/api/ats-analyze-text", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://evil-attacker.example.com",
+      },
+      body: JSON.stringify({ resumeText: "Test resume text" }),
+    });
+    assert.equal(crossOriginRes.status, 403);
+
+    // Null origin POST rejected -> 403
+    const nullOriginRes = await httpJson("/api/ats-analyze-text", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "null",
+      },
+      body: JSON.stringify({ resumeText: "Test resume text" }),
+    });
+    assert.equal(nullOriginRes.status, 403);
+
+    // Same-origin POST allowed -> 200
+    const sameOriginRes = await httpJson("/api/ats-analyze-text", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://127.0.0.1:3000",
+      },
+      body: JSON.stringify({
+        resumeText: "SUMMARY\nStaff Engineer\nEXPERIENCE\n• Engineered Node.js APIs cutting p99 latency 40%.\nSKILLS\nTypeScript\nEDUCATION\nB.S.",
+      }),
+    });
+    assert.equal(sameOriginRes.status, 200);
   });
 
   await testCase("API/Routing", "Unknown /api/* routes return JSON 404 instead of SPA HTML fallback", async () => {
