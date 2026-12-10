@@ -30,6 +30,10 @@ import {
   createApiOriginGuardMiddleware,
   sanitizeRequestLogPath,
 } from "./server/securityMiddleware";
+import {
+  resolveUploadKind,
+  validateUploadedFileBuffer,
+} from "./server/uploadValidator";
 
 // Universal Secret Redaction Helper: Prevents any API keys, credentials, or tokens from ever leaking
 function redactSecrets(input: any, seen = new WeakSet<object>(), depth = 0): any {
@@ -245,78 +249,8 @@ async function startServer() {
 
     // Public profile & portfolio URL validation + DNS-rebinding checks are handled by ./server/ssrfGuard
 
-    function isMimeConsistentWithExt(mimetype: string, ext: string): boolean {
-      const mime = String(mimetype || "").toLowerCase();
-      if (!ext) return ALLOWED_UPLOAD_MIMES.has(mime);
-      if (!ALLOWED_UPLOAD_EXTS.has(ext)) return false;
-      if (mime === "application/octet-stream" || mime === "") return true;
-      if (ext === ".pdf") return mime === "application/pdf";
-      if (ext === ".docx") {
-        return (
-          mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-          mime === "application/zip"
-        );
-      }
-      if (ext === ".txt" || ext === ".md") {
-        return mime === "text/plain" || mime === "text/markdown";
-      }
-      if (ext === ".png") return mime === "image/png";
-      if (ext === ".jpg" || ext === ".jpeg") return mime === "image/jpeg";
-      if (ext === ".webp") return mime === "image/webp";
-      if (ext === ".bmp") return mime === "image/bmp";
-      if (ext === ".tiff" || ext === ".tif") return mime === "image/tiff";
-      return false;
-    }
-
-    // Magic-byte verification for uploaded files (requires consistent extension + signature)
-    function validateFileMagicBytes(buffer: Buffer, mimetype: string, originalname: string): boolean {
-      if (!buffer || buffer.length === 0) return false;
-      const ext = path.extname(originalname || "").toLowerCase();
-      if (!isMimeConsistentWithExt(mimetype, ext)) return false;
-      const head = buffer.subarray(0, 12);
-
-      if (ext === ".pdf" || (!ext && mimetype === "application/pdf")) {
-        return head.subarray(0, 5).toString("ascii") === "%PDF-";
-      }
-      if (
-        ext === ".docx" ||
-        (!ext && mimetype === "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-      ) {
-        return head[0] === 0x50 && head[1] === 0x4b && (head[2] === 0x03 || head[2] === 0x05);
-      }
-      if (ext === ".png" || (!ext && mimetype === "image/png")) {
-        return head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
-      }
-      if (ext === ".jpg" || ext === ".jpeg" || (!ext && mimetype === "image/jpeg")) {
-        return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
-      }
-      if (ext === ".webp" || (!ext && mimetype === "image/webp")) {
-        return head.subarray(0, 4).toString("ascii") === "RIFF" && head.subarray(8, 12).toString("ascii") === "WEBP";
-      }
-      if (ext === ".bmp" || (!ext && mimetype === "image/bmp")) {
-        return head[0] === 0x42 && head[1] === 0x4d;
-      }
-      if (ext === ".tiff" || ext === ".tif" || (!ext && mimetype === "image/tiff")) {
-        return (
-          (head[0] === 0x49 && head[1] === 0x49 && head[2] === 0x2a && head[3] === 0x00) ||
-          (head[0] === 0x4d && head[1] === 0x4d && head[2] === 0x00 && head[3] === 0x2a)
-        );
-      }
-      if (ext === ".txt" || ext === ".md" || (!ext && (mimetype === "text/plain" || mimetype === "text/markdown"))) {
-        // Reject executable headers, null bytes across buffer, and HTML/SVG active-script polyglots
-        const isPeOrElf =
-          (head[0] === 0x4d && head[1] === 0x5a) ||
-          (head[0] === 0x7f && head[1] === 0x45 && head[2] === 0x4c && head[3] === 0x46);
-        if (isPeOrElf) return false;
-        if (buffer.includes(0x00)) return false;
-        const headText = buffer.subarray(0, Math.min(buffer.length, 1024)).toString("utf8").trimStart().toLowerCase();
-        if (/^(?:<!doctype\s+html|<html\b|<script\b|<svg\b)/i.test(headText)) {
-          return false;
-        }
-        return true;
-      }
-      return false;
-    }
+    // Upload MIME/extension consistency, filename sanitization & magic-byte validation
+    // are handled by ./server/uploadValidator
 
     // Balanced JSON extractor for LLM responses (strips markdown fences and surrounding prose)
     function extractSafeJson<T = any>(rawText: string): T {
@@ -375,39 +309,12 @@ async function startServer() {
       next();
     });
 
-    const ALLOWED_UPLOAD_MIMES = new Set([
-      "application/pdf",
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "text/plain",
-      "text/markdown",
-      "image/png",
-      "image/jpeg",
-      "image/webp",
-      "image/bmp",
-      "image/tiff",
-    ]);
-
-    const ALLOWED_UPLOAD_EXTS = new Set([
-      ".pdf",
-      ".docx",
-      ".txt",
-      ".md",
-      ".png",
-      ".jpg",
-      ".jpeg",
-      ".webp",
-      ".bmp",
-      ".tiff",
-      ".tif",
-    ]);
-
     // Multer setup with strict allowlist and size caps
     const upload = multer({
       storage: multer.memoryStorage(),
       limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 12 },
       fileFilter: (_req, file, cb) => {
-        const ext = path.extname(file.originalname || "").toLowerCase();
-        if (isMimeConsistentWithExt(file.mimetype, ext)) {
+        if (resolveUploadKind(file.mimetype, file.originalname)) {
           cb(null, true);
         } else {
           cb(new Error("Unsupported or mismatched file format. Please upload PDF, DOCX, TXT, MD, or standard image formats."));
@@ -929,9 +836,6 @@ async function startServer() {
       async (req: any, res) => {
         res.set("X-Handled-By", "API-Analyze");
         const requestId = Math.random().toString(36).substring(7);
-        console.log(
-          `[${requestId}] Processing analysis request for ${req.file?.originalname}`,
-        );
         try {
           const file = req.file;
           if (!file) {
@@ -939,15 +843,26 @@ async function startServer() {
             return res.status(400).json({ error: "No file uploaded" });
           }
 
-          if (!validateFileMagicBytes(file.buffer, file.mimetype, file.originalname)) {
-            console.warn(`[${requestId}] Magic-byte signature mismatch for ${file.originalname} (${file.mimetype})`);
+          const validation = validateUploadedFileBuffer(
+            file.buffer,
+            file.mimetype,
+            file.originalname,
+          );
+          if (!validation.valid || !validation.kind) {
+            console.warn(
+              `[${requestId}] Upload validation failed (${validation.reason || "invalid"}) for ${validation.safeFileName} (${file.mimetype})`,
+            );
             return res.status(400).json({
-              error: "Uploaded file signature does not match an accepted PDF, DOCX, TXT, MD, or image document.",
+              error:
+                "Uploaded file signature does not match an accepted PDF, DOCX, TXT, MD, or image document.",
             });
           }
 
+          const safeFileName = validation.safeFileName;
+          const uploadKind = validation.kind;
+
           console.log(
-            `[${requestId}] Extracting text from: ${file.originalname} (${file.mimetype})`,
+            `[${requestId}] Extracting ${uploadKind.toUpperCase()} text from: ${safeFileName} (${file.mimetype})`,
           );
 
           let text = "";
@@ -956,11 +871,7 @@ async function startServer() {
           let isScannedPdf = false;
 
           try {
-            const isImageFile =
-              file.mimetype.startsWith("image/") ||
-              /\.(png|jpe?g|webp|tiff|bmp)$/i.test(file.originalname);
-
-            if (isImageFile) {
+            if (uploadKind === "image") {
               console.log(
                 `[${requestId}] Image file detected (${file.mimetype}). Launching Tesseract OCR engine...`,
               );
@@ -977,11 +888,11 @@ async function startServer() {
               console.log(
                 `[${requestId}] Image OCR complete. Extracted ${text.length} characters.`,
               );
-            } else if (file.mimetype === "application/pdf") {
+            } else if (uploadKind === "pdf") {
               console.log(`[${requestId}] Parsing PDF...`);
               const pdfParser =
                 typeof pdf === "function" ? pdf : pdf.default || pdf;
-              const data = await pdfParser(file.buffer);
+              const data = await pdfParser(Uint8Array.from(file.buffer));
               text = data.text || "";
               pageCount = data.numpages || 1;
 
@@ -1016,25 +927,15 @@ async function startServer() {
                   }
                 }
               }
-            } else if (
-              file.mimetype ===
-              "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            ) {
+            } else if (uploadKind === "docx") {
               console.log(`[${requestId}] Parsing DOCX...`);
               const data = await mammoth.extractRawText({
                 buffer: file.buffer,
               });
               text = data.value;
               pageCount = Math.ceil(text.split(/\s+/).length / 500);
-            } else if (
-              file.mimetype === "text/plain" ||
-              file.mimetype === "text/markdown"
-            ) {
-              console.log(`[${requestId}] Parsing TEXT/MD...`);
-              text = file.buffer.toString("utf-8");
-              pageCount = Math.ceil(text.split(/\s+/).length / 500);
             } else {
-              console.log(`[${requestId}] Parsing unknown type as UTF-8...`);
+              console.log(`[${requestId}] Parsing TEXT/MD...`);
               text = file.buffer.toString("utf-8");
               pageCount = Math.ceil(text.split(/\s+/).length / 500);
             }
@@ -1060,7 +961,7 @@ async function startServer() {
             text,
             pageCount,
             req.body.jobDescription,
-            file.originalname,
+            safeFileName,
             ocrUsed,
             isScannedPdf,
           );
@@ -1076,7 +977,7 @@ async function startServer() {
               rulesScore: atsRulesResults.rulesScore,
               formattingScore: atsRulesResults.formattingScore,
               flags: atsRulesResults.flags,
-              fileName: file.originalname,
+              fileName: safeFileName,
               topResumeKeywords: atsRulesResults.topResumeKeywords,
               jobKeywordsFound: atsRulesResults.jobKeywordsFound,
               jobKeywordsMissing: atsRulesResults.jobKeywordsMissing,

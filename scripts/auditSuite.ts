@@ -22,6 +22,13 @@ import {
 } from "../server/securityMiddleware";
 import { runCareerMonteCarloSimulation } from "../src/utils/monteCarloClient";
 import { toSafeExternalHref } from "../src/utils/safeUrl";
+import { Document, Packer, Paragraph } from "docx";
+import { PDFDocument, StandardFonts } from "pdf-lib";
+import {
+  sanitizeUploadedFilename,
+  resolveUploadKind,
+  validateUploadedFileBuffer,
+} from "../server/uploadValidator";
 import {
   SENSITIVE_SESSION_STORAGE_KEYS,
   SENSITIVE_LOCAL_STORAGE_KEYS,
@@ -635,17 +642,134 @@ async function runSuite() {
       assert.equal(res.status, 400, "Mismatched MIME vs .pdf extension must be rejected");
     }
 
-    // 6. Clean valid .txt resume succeeds
+    // 6. Padded (>2KB spaces) HTML <script> polyglot disguised as .txt must be rejected
+    {
+      const paddedPolyglot = `${" ".repeat(2048)}<script>alert(1)</script>`;
+      const fd = new FormData();
+      fd.append("resume", new Blob([paddedPolyglot], { type: "text/plain" }), "padded.txt");
+      const res = await fetch(`${BASE_URL}/api/analyze`, { method: "POST", body: fd });
+      assert.equal(res.status, 400, "Whitespace-padded <script> polyglot .txt must be rejected");
+    }
+
+    // 7. Generic non-DOCX ZIP disguised as .docx must be rejected (even with DOCX MIME)
+    {
+      const fakeZip = Buffer.concat([
+        Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00]),
+        Buffer.from("payload.txtPK\x05\x06" + "\x00".repeat(18)),
+      ]);
+      const fd = new FormData();
+      fd.append(
+        "resume",
+        new Blob([fakeZip], {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        }),
+        "not_a_docx.docx"
+      );
+      const res = await fetch(`${BASE_URL}/api/analyze`, { method: "POST", body: fd });
+      assert.equal(res.status, 400, "Generic ZIP disguised as .docx must be rejected");
+    }
+
+    // 8. Real .docx uploaded with application/octet-stream dispatches cleanly to DOCX parser
+    {
+      const doc = new Document({
+        sections: [
+          {
+            children: [
+              new Paragraph("Alex Chen - Staff Backend Engineer"),
+              new Paragraph("EXPERIENCE: Engineered TypeScript and Kubernetes APIs cutting latency by 45%."),
+              new Paragraph("SKILLS: TypeScript, Kubernetes, PostgreSQL, AWS"),
+            ],
+          },
+        ],
+      });
+      const docxBuf = await Packer.toBuffer(doc);
+      const fd = new FormData();
+      fd.append("resume", new Blob([docxBuf], { type: "application/octet-stream" }), "candidate.docx");
+      const res = await fetch(`${BASE_URL}/api/analyze`, { method: "POST", body: fd });
+      assert.equal(res.status, 200, "Valid .docx with application/octet-stream must succeed");
+      const data = await res.json();
+      assert.ok(typeof data.text === "string" && data.text.includes("Alex Chen"), "DOCX text must be extracted");
+      assert.ok(!data.text.startsWith("PK"), "DOCX must not fall back to raw ZIP binary UTF-8 decode");
+    }
+
+    // 9. Real .pdf uploaded with application/octet-stream dispatches cleanly to PDF parser
+    {
+      const pdfDoc = await PDFDocument.create();
+      const page = pdfDoc.addPage([600, 400]);
+      const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+      page.drawText(
+        "Alex Chen | alex@example.com | SUMMARY: Staff Platform Engineer | SKILLS: Go, Kubernetes, AWS",
+        { x: 36, y: 350, size: 11, font }
+      );
+      const pdfBytes = await pdfDoc.save({ useObjectStreams: false });
+      const fd = new FormData();
+      fd.append("resume", new Blob([pdfBytes], { type: "application/octet-stream" }), "candidate.pdf");
+      const res = await fetch(`${BASE_URL}/api/analyze`, { method: "POST", body: fd });
+      assert.equal(res.status, 200, "Valid .pdf with application/octet-stream must succeed");
+      const data = await res.json();
+      assert.ok(typeof data.text === "string" && data.text.includes("Alex Chen"), "PDF text must be extracted");
+      assert.ok(!data.text.startsWith("%PDF-"), "PDF must not fall back to raw PDF UTF-8 decode");
+    }
+
+    // 10. Clean valid .txt resume succeeds & sanitizes unsafe filename chars
     {
       const validText =
         "Alex Chen\nalex.chen@example.com | (415) 555-0192\nSUMMARY\nSenior Staff Engineer.\nEXPERIENCE\n• Architected TypeScript & Kubernetes services cutting latency 40%.\nSKILLS\nTypeScript, Kubernetes, AWS, PostgreSQL\nEDUCATION\nB.S. Computer Science";
       const fd = new FormData();
-      fd.append("resume", new Blob([validText], { type: "text/plain" }), "Alex_Chen_Staff_Engineer.txt");
+      fd.append("resume", new Blob([validText], { type: "text/plain" }), "<Alex>_Chen;Resume.txt");
       const res = await fetch(`${BASE_URL}/api/analyze`, { method: "POST", body: fd });
       assert.equal(res.status, 200, "Clean .txt resume must succeed");
       const data = await res.json();
       assert.ok(typeof data.text === "string" && data.text.includes("Alex Chen"));
+      assert.ok(!String(data.atsMetadata?.fileName || "").includes("<"));
+      assert.ok(!String(data.atsMetadata?.fileName || "").includes(";"));
     }
+  });
+
+  await testCase("Security/UploadUnit", "uploadValidator enforces filename hygiene, canonical kind dispatch, strict magic-byte lengths, and polyglot rejection", async () => {
+    assert.equal(sanitizeUploadedFilename("../../evil\u0000<script>.pdf"), "evil_script_.pdf");
+    assert.equal(sanitizeUploadedFilename("C:\\Users\\test\\..hidden\r\n.txt"), "hidden.txt");
+    assert.equal(resolveUploadKind("application/octet-stream", "noextension"), null);
+    assert.equal(resolveUploadKind("application/octet-stream", "resume.pdf"), "pdf");
+    assert.equal(resolveUploadKind("application/zip", "resume.docx"), "docx");
+    assert.equal(resolveUploadKind("image/jpeg", "avatar.png"), null);
+
+    // Truncated 4-byte PNG must fail (requires 8-byte PNG header)
+    const truncatedPng = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    assert.equal(validateUploadedFileBuffer(truncatedPng, "image/png", "scan.png").valid, false);
+
+    // Full 8-byte PNG header passes
+    const validPngHead = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    const pngRes = validateUploadedFileBuffer(validPngHead, "image/png", "scan.png");
+    assert.equal(pngRes.valid, true);
+    assert.equal(pngRes.kind, "image");
+
+    // Invalid PDF version header rejected
+    const badPdf = Buffer.from("%PDF-9.9\n<html><script>alert(1)</script></html>");
+    assert.equal(validateUploadedFileBuffer(badPdf, "application/pdf", "bad.pdf").valid, false);
+
+    // Mach-O binary & shebang script disguised as .txt rejected
+    const machoBuf = Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x07, 0x00, 0x00, 0x01]);
+    assert.equal(validateUploadedFileBuffer(machoBuf, "text/plain", "bin.txt").valid, false);
+    assert.equal(
+      validateUploadedFileBuffer(Buffer.from("#!/bin/sh\nrm -rf /"), "text/plain", "script.txt").valid,
+      false
+    );
+
+    // Legitimate tech resume mentioning HTML5, SVG icons, React <Component />, and PHP passes
+    const techResumeMd = Buffer.from(
+      "# Alex Chen\nBuilt responsive HTML5 UIs, SVG icon systems, PHP APIs, and React <Dashboard /> views."
+    );
+    const mdRes = validateUploadedFileBuffer(techResumeMd, "text/plain", "resume.md");
+    assert.equal(mdRes.valid, true);
+    assert.equal(mdRes.kind, "text");
+
+    // Real DOCX generated in-memory passes even with application/zip MIME
+    const doc = new Document({ sections: [{ children: [new Paragraph("Unit test DOCX resume")] }] });
+    const docxBuf = await Packer.toBuffer(doc);
+    const docxRes = validateUploadedFileBuffer(docxBuf, "application/zip", "resume.docx");
+    assert.equal(docxRes.valid, true);
+    assert.equal(docxRes.kind, "docx");
   });
 
   await testCase("API/SVG_XSS", "trust-badge.svg escapes XML XSS vectors, clamps scores, and sets CSP sandbox + nosniff", async () => {
