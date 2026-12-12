@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect } from "react";
+import React, { useState, useCallback, useRef, useEffect, lazy, Suspense } from "react";
 import { useDropzone } from "react-dropzone";
 import { useReactToPrint } from "react-to-print";
 import DOMPurify from "dompurify";
@@ -53,41 +53,21 @@ import {
   CheckSquare,
   Square,
 } from "lucide-react";
-import { ResumeBuilderModal, applyPatchToSnapshot } from "./components/ResumeBuilderModal";
-import { AtsCopilotChat } from "./components/AtsCopilotChat";
 import { serializeResumeDataToText } from "./hooks/useAtsScoreEngine";
-import { AtsResumeData } from "./utils/docxExport";
-import { D3CareerGraph } from "./components/D3CareerGraph";
+import type { AtsResumeData } from "./utils/docxExport";
+import { applyPatchToSnapshot } from "./utils/resumePatch";
 import { FullReportPrintView } from "./components/FullReportPrintView";
-import { ConnectLinkedInModal } from "./components/ConnectLinkedInModal";
 import { MissingKeywordHelper } from "./components/MissingKeywordHelper";
-import { HistoryComparisonModal } from "./components/HistoryComparisonModal";
-import { LinkedInVerificationModal } from "./components/LinkedInVerificationModal";
 import { VerifiedTrustBadgeCard } from "./components/VerifiedTrustBadgeCard";
-import { ShareTrustScoreModal } from "./components/ShareTrustScoreModal";
-import { PdfExportPreviewModal } from "./components/PdfExportPreviewModal";
 import { TrustScoreWalkthroughTooltip } from "./components/TrustScoreWalkthroughTooltip";
-import { ModelTrainingStudio } from "./components/ModelTrainingStudio";
-import { ResumeCanvasTab } from "./components/ResumeCanvasTab";
-import { SkillNetworkGraph } from "./components/SkillNetworkGraph";
-import { LinkedInConnectionNetwork } from "./components/LinkedInConnectionNetwork";
-import { downloadNetworkDossierPdf } from "./utils/networkDossierPdf";
 import { PanelErrorBoundary } from "./components/AppErrorBoundary";
 import { normalizeAnalysisResult } from "./utils/normalizeAnalysisResult";
 import { GlassCard, ScoringCircle } from "./components/ScorecardPrimitives";
-import { FutureIntelligenceTab } from "./components/FutureIntelligenceTab";
-import { EngineTraceDrawer } from "./components/EngineTraceDrawer";
 import { ResumeHealthGauge } from "./components/ResumeHealthGauge";
 import { SkillYoYGrowthCard } from "./components/SkillYoYGrowthCard";
 import { SkillCloud } from "./components/SkillCloudPanel";
-import { AtsGuideModal } from "./components/AtsGuideModal";
-import { SessionHistoryDrawer, AnalysisHistoryItem } from "./components/SessionHistoryDrawer";
-import {
-  PdfAnnotatorPanel,
-  StickyNoteData,
-  HighlightData,
-} from "./components/PdfAnnotatorPanel";
-import { exportAnalysisToExcel } from "./utils/excelExport";
+import type { AnalysisHistoryItem } from "./components/SessionHistoryDrawer";
+import type { StickyNoteData, HighlightData } from "./components/PdfAnnotatorPanel";
 import { toSafeExternalHref } from "./utils/safeUrl";
 import { purgeBrowserSessionStorage } from "./utils/sessionPrivacy";
 import { triggerBlobDownload } from "./utils/fileDownload";
@@ -99,16 +79,69 @@ import {
   AtsResumePatch,
   EngineTraceEntry,
 } from "./types";
-import { exportFullReportToDocx } from "./utils/fullReportExport";
-import {
-  ResponsiveContainer,
-  Tooltip as RechartsTooltip,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-} from "recharts";
+
+const ResumeBuilderModal = lazy(() =>
+  import("./components/ResumeBuilderModal").then((m) => ({ default: m.ResumeBuilderModal }))
+);
+const AtsCopilotChat = lazy(() =>
+  import("./components/AtsCopilotChat").then((m) => ({ default: m.AtsCopilotChat }))
+);
+const D3CareerGraph = lazy(() =>
+  import("./components/D3CareerGraph").then((m) => ({ default: m.D3CareerGraph }))
+);
+const ConnectLinkedInModal = lazy(() =>
+  import("./components/ConnectLinkedInModal").then((m) => ({ default: m.ConnectLinkedInModal }))
+);
+const HistoryComparisonModal = lazy(() =>
+  import("./components/HistoryComparisonModal").then((m) => ({ default: m.HistoryComparisonModal }))
+);
+const LinkedInVerificationModal = lazy(() =>
+  import("./components/LinkedInVerificationModal").then((m) => ({
+    default: m.LinkedInVerificationModal,
+  }))
+);
+const ShareTrustScoreModal = lazy(() =>
+  import("./components/ShareTrustScoreModal").then((m) => ({ default: m.ShareTrustScoreModal }))
+);
+const PdfExportPreviewModal = lazy(() =>
+  import("./components/PdfExportPreviewModal").then((m) => ({ default: m.PdfExportPreviewModal }))
+);
+const ModelTrainingStudio = lazy(() =>
+  import("./components/ModelTrainingStudio").then((m) => ({ default: m.ModelTrainingStudio }))
+);
+const ResumeCanvasTab = lazy(() =>
+  import("./components/ResumeCanvasTab").then((m) => ({ default: m.ResumeCanvasTab }))
+);
+const SkillNetworkGraph = lazy(() =>
+  import("./components/SkillNetworkGraph").then((m) => ({ default: m.SkillNetworkGraph }))
+);
+const LinkedInConnectionNetwork = lazy(() =>
+  import("./components/LinkedInConnectionNetwork").then((m) => ({
+    default: m.LinkedInConnectionNetwork,
+  }))
+);
+const FutureIntelligenceTab = lazy(() =>
+  import("./components/FutureIntelligenceTab").then((m) => ({ default: m.FutureIntelligenceTab }))
+);
+const EngineTraceDrawer = lazy(() =>
+  import("./components/EngineTraceDrawer").then((m) => ({ default: m.EngineTraceDrawer }))
+);
+const AtsGuideModal = lazy(() =>
+  import("./components/AtsGuideModal").then((m) => ({ default: m.AtsGuideModal }))
+);
+const SessionHistoryDrawer = lazy(() =>
+  import("./components/SessionHistoryDrawer").then((m) => ({ default: m.SessionHistoryDrawer }))
+);
+const PdfAnnotatorPanel = lazy(() =>
+  import("./components/PdfAnnotatorPanel").then((m) => ({ default: m.PdfAnnotatorPanel }))
+);
+const SkillGapSeverityChart = lazy(() => import("./components/SkillGapSeverityChart"));
+
+const LazyPanelFallback = () => (
+  <div className="h-40 w-full rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40 flex items-center justify-center">
+    <Loader2 className="h-5 w-5 animate-spin text-violet-600 dark:text-violet-400" />
+  </div>
+);
 
 const ROLE_PRESETS: { label: string; jd: string }[] = [
   {
@@ -284,6 +317,7 @@ export default function App() {
       const candidateName =
         linkedInTrustReport?.candidateName ||
         (file ? file.name.replace(/\.[^/.]+$/, "") : "Executive Candidate");
+      const { downloadNetworkDossierPdf } = await import("./utils/networkDossierPdf");
       await downloadNetworkDossierPdf({
         candidateName,
         targetRole: result?.careerPath?.topRole || "Executive Leadership",
@@ -1493,6 +1527,7 @@ export default function App() {
 
   const exportToExcel = async () => {
     if (!result) return;
+    const { exportAnalysisToExcel } = await import("./utils/excelExport");
     await exportAnalysisToExcel(result);
   };
 
@@ -1609,7 +1644,11 @@ export default function App() {
       </nav>
 
       <main className="max-w-7xl mx-auto px-6 py-12">
-        <AtsGuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
+        {isGuideOpen && (
+          <Suspense fallback={null}>
+            <AtsGuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
+          </Suspense>
+        )}
 
           {isLinkedInModalOpen && (
             <div key="linkedin-post-modal" className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/75 backdrop-blur-sm">
@@ -1639,10 +1678,12 @@ export default function App() {
           )}
 
           {/* Connect LinkedIn Profile Modal */}
-          <ConnectLinkedInModal
-            key="connect-linkedin-modal"
-            isOpen={isConnectLinkedInModalOpen}
-            onClose={() => setIsConnectLinkedInModalOpen(false)}
+          {isConnectLinkedInModalOpen && (
+            <Suspense fallback={null}>
+              <ConnectLinkedInModal
+                key="connect-linkedin-modal"
+                isOpen={isConnectLinkedInModalOpen}
+                onClose={() => setIsConnectLinkedInModalOpen(false)}
             linkedinUrl={linkedinUrl}
             linkedinData={linkedinData}
             resumeContext={result?.summary || jobDescription || (file ? `File: ${file.name}` : "")}
@@ -1725,13 +1766,17 @@ export default function App() {
                 });
               }
             }}
-          />
+              />
+            </Suspense>
+          )}
 
           {/* LinkedIn Live Verification & Real-Time Trust Score Modal */}
-          <LinkedInVerificationModal
-            key="linkedin-verification-modal"
-            isOpen={isLinkedInVerificationModalOpen}
-            onClose={() => setIsLinkedInVerificationModalOpen(false)}
+          {isLinkedInVerificationModalOpen && (
+            <Suspense fallback={null}>
+              <LinkedInVerificationModal
+                key="linkedin-verification-modal"
+                isOpen={isLinkedInVerificationModalOpen}
+                onClose={() => setIsLinkedInVerificationModalOpen(false)}
             resumeData={result}
             resumeText={result?.summary || jobDescription || (file ? file.name : "")}
             initialLinkedinUrl={linkedinUrl}
@@ -1756,33 +1801,43 @@ export default function App() {
                 // ignore
               }
             }}
-          />
+              />
+            </Suspense>
+          )}
 
           {/* Side-by-Side Version Comparison Modal */}
-          <HistoryComparisonModal
-            key="history-comparison-modal"
-            isOpen={isComparisonModalOpen}
-            onClose={() => setIsComparisonModalOpen(false)}
-            history={history}
-            initialCompareIds={compareIds}
-            onLoadVersion={(item) => {
-              restoreHistoryVersion(item as AnalysisHistoryItem);
-              setIsComparisonModalOpen(false);
-            }}
-          />
+          {isComparisonModalOpen && (
+            <Suspense fallback={null}>
+              <HistoryComparisonModal
+                key="history-comparison-modal"
+                isOpen={isComparisonModalOpen}
+                onClose={() => setIsComparisonModalOpen(false)}
+                history={history}
+                initialCompareIds={compareIds}
+                onLoadVersion={(item) => {
+                  restoreHistoryVersion(item as AnalysisHistoryItem);
+                  setIsComparisonModalOpen(false);
+                }}
+              />
+            </Suspense>
+          )}
 
           {/* Share Verified Trust Score Social Media Graphic Modal */}
-          <ShareTrustScoreModal
-            key="share-trust-score-modal"
-            isOpen={isShareTrustScoreOpen}
-            onClose={() => setIsShareTrustScoreOpen(false)}
-            credibilityScore={linkedInTrustScore}
-            credibilityTier={linkedInTrustReport?.credibilityTier}
-            linkedinUrl={linkedinUrl}
-            candidateName={linkedInTrustReport?.candidateName || (file ? file.name.replace(/\.[^/.]+$/, "") : "Candidate")}
-            targetRole={result?.careerPath?.topRole || "Senior Technology Leader"}
-            trustFactors={linkedInTrustReport?.trustFactors}
-          />
+          {isShareTrustScoreOpen && (
+            <Suspense fallback={null}>
+              <ShareTrustScoreModal
+                key="share-trust-score-modal"
+                isOpen={isShareTrustScoreOpen}
+                onClose={() => setIsShareTrustScoreOpen(false)}
+                credibilityScore={linkedInTrustScore}
+                credibilityTier={linkedInTrustReport?.credibilityTier}
+                linkedinUrl={linkedinUrl}
+                candidateName={linkedInTrustReport?.candidateName || (file ? file.name.replace(/\.[^/.]+$/, "") : "Candidate")}
+                targetRole={result?.careerPath?.topRole || "Senior Technology Leader"}
+                trustFactors={linkedInTrustReport?.trustFactors}
+              />
+            </Suspense>
+          )}
 
           {/* Interactive Tooltip & Tutorial Walkthrough for Share my Trust Score */}
           <TrustScoreWalkthroughTooltip
@@ -1797,18 +1852,22 @@ export default function App() {
           />
 
           {/* PDF Export Preview & Interactive Section Filter Modal */}
-          <PanelErrorBoundary compact title="PDF Export Preview">
-            <PdfExportPreviewModal
-              key="pdf-export-preview-modal"
-              isOpen={isPdfPreviewOpen}
-              onClose={() => setIsPdfPreviewOpen(false)}
-              result={result}
-              fileName={file?.name}
-              linkedinUrl={linkedinUrl}
-              linkedInTrustScore={linkedInTrustScore}
-              candidateName={linkedInTrustReport?.candidateName || (file ? file.name.replace(/\.[^/.]+$/, "") : "Candidate")}
-            />
-          </PanelErrorBoundary>
+          {isPdfPreviewOpen && (
+            <PanelErrorBoundary compact title="PDF Export Preview">
+              <Suspense fallback={null}>
+                <PdfExportPreviewModal
+                  key="pdf-export-preview-modal"
+                  isOpen={isPdfPreviewOpen}
+                  onClose={() => setIsPdfPreviewOpen(false)}
+                  result={result}
+                  fileName={file?.name}
+                  linkedinUrl={linkedinUrl}
+                  linkedInTrustScore={linkedInTrustScore}
+                  candidateName={linkedInTrustReport?.candidateName || (file ? file.name.replace(/\.[^/.]+$/, "") : "Candidate")}
+                />
+              </Suspense>
+            </PanelErrorBoundary>
+          )}
 
           {/* Floating Missing Keyword Sentence Placement Helper */}
           <MissingKeywordHelper
@@ -1878,26 +1937,30 @@ export default function App() {
             </div>
           )}
 
-          <SessionHistoryDrawer
-            isOpen={isHistoryOpen}
-            onClose={() => setIsHistoryOpen(false)}
-            hasActiveResult={Boolean(result)}
-            history={history}
-            compareIds={compareIds}
-            editingVersionId={editingVersionId}
-            editVersionName={editVersionName}
-            onSetEditingVersionId={setEditingVersionId}
-            onSetEditVersionName={setEditVersionName}
-            onRenameItem={renameHistoryItem}
-            onTakeSnapshot={() => takeSnapshot()}
-            onRestoreVersion={(item) => restoreHistoryVersion(item)}
-            onToggleCompare={toggleCompare}
-            onDeleteItem={deleteFromHistory}
-            onOpenComparisonModal={() => {
-              setIsComparisonModalOpen(true);
-              setIsHistoryOpen(false);
-            }}
-          />
+          {isHistoryOpen && (
+            <Suspense fallback={null}>
+              <SessionHistoryDrawer
+                isOpen={isHistoryOpen}
+                onClose={() => setIsHistoryOpen(false)}
+                hasActiveResult={Boolean(result)}
+                history={history}
+                compareIds={compareIds}
+                editingVersionId={editingVersionId}
+                editVersionName={editVersionName}
+                onSetEditingVersionId={setEditingVersionId}
+                onSetEditVersionName={setEditVersionName}
+                onRenameItem={renameHistoryItem}
+                onTakeSnapshot={() => takeSnapshot()}
+                onRestoreVersion={(item) => restoreHistoryVersion(item)}
+                onToggleCompare={toggleCompare}
+                onDeleteItem={deleteFromHistory}
+                onOpenComparisonModal={() => {
+                  setIsComparisonModalOpen(true);
+                  setIsHistoryOpen(false);
+                }}
+              />
+            </Suspense>
+          )}
 
           {compareIds.length >= 2 && !result && (
             <div
@@ -2628,17 +2691,19 @@ AWS Certified Solutions Architect – Associate (2022)`;
               </div>
 
               {file && file.type === "application/pdf" && (
-                <PdfAnnotatorPanel
-                  file={file}
-                  result={result}
-                  stickyNotes={stickyNotes}
-                  setStickyNotes={setStickyNotes}
-                  highlights={highlights}
-                  setHighlights={setHighlights}
-                  pageSummaries={pageSummaries}
-                  setPageSummaries={setPageSummaries}
-                  onTakeSnapshot={() => takeSnapshot()}
-                />
+                <Suspense fallback={<LazyPanelFallback />}>
+                  <PdfAnnotatorPanel
+                    file={file}
+                    result={result}
+                    stickyNotes={stickyNotes}
+                    setStickyNotes={setStickyNotes}
+                    highlights={highlights}
+                    setHighlights={setHighlights}
+                    pageSummaries={pageSummaries}
+                    setPageSummaries={setPageSummaries}
+                    onTakeSnapshot={() => takeSnapshot()}
+                  />
+                </Suspense>
               )}
 
               <div className="mt-16 text-center">
@@ -3112,9 +3177,10 @@ AWS Certified Solutions Architect – Associate (2022)`;
                             </div>
                           </button>
                           <button
-                            onClick={() => {
+                            onClick={async () => {
                               setIsExportMenuOpen(false);
-                              exportFullReportToDocx(result);
+                              const { exportFullReportToDocx } = await import("./utils/fullReportExport");
+                              await exportFullReportToDocx(result);
                             }}
                             className="w-full px-4 py-2.5 text-left text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 flex items-center gap-2.5 cursor-pointer"
                           >
@@ -3350,13 +3416,15 @@ AWS Certified Solutions Architect – Associate (2022)`;
               {activeStudioTab === "canvas" && (
                 <div className="mb-12">
                   <PanelErrorBoundary compact title="Resume Canvas View">
-                    <ResumeCanvasTab
-                      result={result}
-                      file={file}
-                      onOpenBuilder={() => setIsResumeBuilderOpen(true)}
-                      onPrint={handleFullReportPdfPrint}
-                      onPreviewPdf={() => setIsPdfPreviewOpen(true)}
-                    />
+                    <Suspense fallback={<LazyPanelFallback />}>
+                      <ResumeCanvasTab
+                        result={result}
+                        file={file}
+                        onOpenBuilder={() => setIsResumeBuilderOpen(true)}
+                        onPrint={handleFullReportPdfPrint}
+                        onPreviewPdf={() => setIsPdfPreviewOpen(true)}
+                      />
+                    </Suspense>
                   </PanelErrorBoundary>
                 </div>
               )}
@@ -4066,16 +4134,18 @@ AWS Certified Solutions Architect – Associate (2022)`;
                                 onOpenWalkthrough={() => setIsTrustScoreWalkthroughOpen(true)}
                               />
                             ) : (
-                              <LinkedInConnectionNetwork
-                                candidateName={
-                                  linkedInTrustReport?.candidateName ||
-                                  (file ? file.name.replace(/\.[^/.]+$/, "") : "Candidate")
-                                }
-                                targetRole={result.careerPath?.topRole || "Target Role"}
-                                linkedinUrl={linkedinUrl}
-                                trustScore={linkedInTrustScore}
-                                height={480}
-                              />
+                              <Suspense fallback={<LazyPanelFallback />}>
+                                <LinkedInConnectionNetwork
+                                  candidateName={
+                                    linkedInTrustReport?.candidateName ||
+                                    (file ? file.name.replace(/\.[^/.]+$/, "") : "Candidate")
+                                  }
+                                  targetRole={result.careerPath?.topRole || "Target Role"}
+                                  linkedinUrl={linkedinUrl}
+                                  trustScore={linkedInTrustScore}
+                                  height={480}
+                                />
+                              </Suspense>
                             )}
 
                             {result.linkedinComparison?.hasLinkedIn && (
@@ -4201,13 +4271,15 @@ AWS Certified Solutions Architect – Associate (2022)`;
                   {skillVisualizationMode === "network" ? (
                     <div className="space-y-6">
                       <PanelErrorBoundary compact title="D3 Skill Network Graph">
-                        <SkillNetworkGraph
-                          foundSkills={result.foundSkills || []}
-                          missingSkills={(result.skillGapReport || []).map((g) => g.skill)}
-                          skillGapReport={result.skillGapReport || []}
-                          onSkillClick={handleMissingSkillClick}
-                          height={540}
-                        />
+                        <Suspense fallback={<LazyPanelFallback />}>
+                          <SkillNetworkGraph
+                            foundSkills={result.foundSkills || []}
+                            missingSkills={(result.skillGapReport || []).map((g) => g.skill)}
+                            skillGapReport={result.skillGapReport || []}
+                            onSkillClick={handleMissingSkillClick}
+                            height={540}
+                          />
+                        </Suspense>
                       </PanelErrorBoundary>
 
                       <div className="grid lg:grid-cols-2 gap-6">
@@ -4220,55 +4292,12 @@ AWS Certified Solutions Architect – Associate (2022)`;
                               Relative urgency of missing requirements for this role.
                             </p>
                           </div>
-                          <div className="h-56 w-full">
-                            <ResponsiveContainer width="100%" height="100%">
-                              <BarChart
-                                data={result.skillGapReport.map((sg) => ({
-                                  name: sg.skill,
-                                  severity: sg.importance.toLowerCase().includes("critical")
-                                    ? 95
-                                    : sg.importance.toLowerCase().includes("high")
-                                    ? 75
-                                    : sg.importance.toLowerCase().includes("medium")
-                                    ? 50
-                                    : 30,
-                                }))}
-                                margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
-                              >
-                                <CartesianGrid strokeDasharray="3 3" stroke="rgba(161,161,170,0.2)" vertical={false} />
-                                <XAxis
-                                  dataKey="name"
-                                  stroke="#71717a"
-                                  tick={{ fill: "#71717a", fontSize: 10, fontWeight: 700 }}
-                                  tickMargin={10}
-                                />
-                                <YAxis
-                                  stroke="#71717a"
-                                  tick={{ fill: "#71717a", fontSize: 10 }}
-                                  tickFormatter={(val) => `${val}%`}
-                                />
-                                <RechartsTooltip
-                                  cursor={{ fill: "rgba(126,34,206,0.08)" }}
-                                  content={({ active, payload }) => {
-                                    if (active && payload && payload.length) {
-                                      return (
-                                        <div className="bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 p-3 rounded-lg shadow-xl">
-                                          <p className="text-zinc-950 dark:text-white text-xs font-bold uppercase">
-                                            {payload[0].payload.name}
-                                          </p>
-                                          <p className="text-rose-600 dark:text-rose-400 text-[10px] font-black uppercase mt-1">
-                                            Gap Severity: {payload[0].value}%
-                                          </p>
-                                        </div>
-                                      );
-                                    }
-                                    return null;
-                                  }}
-                                />
-                                <Bar dataKey="severity" fill="#e11d48" radius={[4, 4, 0, 0]} barSize={20} isAnimationActive={false} />
-                              </BarChart>
-                            </ResponsiveContainer>
-                          </div>
+                          <Suspense fallback={<LazyPanelFallback />}>
+                            <SkillGapSeverityChart
+                              skillGapReport={result.skillGapReport || []}
+                              heightClassName="h-56"
+                            />
+                          </Suspense>
                         </GlassCard>
 
                         <GlassCard className="border border-zinc-200 dark:border-zinc-800">
@@ -4325,61 +4354,12 @@ AWS Certified Solutions Architect – Associate (2022)`;
                             Priority severity of missing role requirements.
                           </p>
                         </div>
-                        <div className="h-64 w-full">
-                          <ResponsiveContainer width="100%" height="100%">
-                            <BarChart
-                              data={result.skillGapReport.map((sg) => ({
-                                name: sg.skill,
-                                severity: sg.importance.toLowerCase().includes("critical")
-                                  ? 95
-                                  : sg.importance.toLowerCase().includes("high")
-                                    ? 75
-                                    : sg.importance.toLowerCase().includes("medium")
-                                      ? 50
-                                      : 30,
-                              }))}
-                              margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
-                            >
-                              <CartesianGrid strokeDasharray="3 3" stroke="rgba(161,161,170,0.2)" vertical={false} />
-                              <XAxis
-                                dataKey="name"
-                                stroke="#71717a"
-                                tick={{ fill: "#71717a", fontSize: 10, fontWeight: 700 }}
-                                tickMargin={10}
-                              />
-                              <YAxis
-                                stroke="#71717a"
-                                tick={{ fill: "#71717a", fontSize: 10 }}
-                                tickFormatter={(val) => `${val}%`}
-                              />
-                              <RechartsTooltip
-                                cursor={{ fill: "rgba(126,34,206,0.08)" }}
-                                content={({ active, payload }) => {
-                                  if (active && payload && payload.length) {
-                                    return (
-                                      <div className="bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 p-3 rounded-lg shadow-xl">
-                                        <p className="text-zinc-950 dark:text-white text-xs font-bold uppercase">
-                                          {payload[0].payload.name}
-                                        </p>
-                                        <p className="text-rose-600 dark:text-rose-400 text-[10px] font-black uppercase mt-1">
-                                          Gap Severity: {payload[0].value}%
-                                        </p>
-                                      </div>
-                                    );
-                                  }
-                                  return null;
-                                }}
-                              />
-                              <Bar
-                                dataKey="severity"
-                                fill="#e11d48"
-                                radius={[4, 4, 0, 0]}
-                                barSize={20}
-                                isAnimationActive={false}
-                              />
-                            </BarChart>
-                          </ResponsiveContainer>
-                        </div>
+                        <Suspense fallback={<LazyPanelFallback />}>
+                          <SkillGapSeverityChart
+                            skillGapReport={result.skillGapReport || []}
+                            heightClassName="h-64"
+                          />
+                        </Suspense>
                       </GlassCard>
                     </div>
                   )}
@@ -4893,14 +4873,16 @@ AWS Certified Solutions Architect – Associate (2022)`;
                       </div>
 
                       <PanelErrorBoundary compact title="D3 Trajectory Graph">
-                        <D3CareerGraph
-                          currentRole={result.targetRole || "Current Career Stage"}
-                          topRole={result.careerPath?.topRole || "Target Role"}
-                          confidence={result.careerPath?.confidence ?? 0}
-                          alternatives={result.careerPath?.alternatives || []}
-                          careerTimeline={result.careerTimeline || []}
-                          careerTrajectories={result.careerTrajectories}
-                        />
+                        <Suspense fallback={<LazyPanelFallback />}>
+                          <D3CareerGraph
+                            currentRole={result.targetRole || "Current Career Stage"}
+                            topRole={result.careerPath?.topRole || "Target Role"}
+                            confidence={result.careerPath?.confidence ?? 0}
+                            alternatives={result.careerPath?.alternatives || []}
+                            careerTimeline={result.careerTimeline || []}
+                            careerTrajectories={result.careerTrajectories}
+                          />
+                        </Suspense>
                       </PanelErrorBoundary>
 
                       <div className="relative flex flex-col md:flex-row items-stretch justify-between gap-6 py-2">
@@ -5364,19 +5346,21 @@ AWS Certified Solutions Architect – Associate (2022)`;
                   {/* Scoring Calibration & Model Training Studio */}
                   <div id="model-training-studio-section">
                     <PanelErrorBoundary compact title="Scoring Weight Calibration">
-                      <ModelTrainingStudio
-                        result={result}
-                        resumeText={
-                          result?.atsMetadata?.rawText ||
-                          result?.resumeRewriteDraft ||
-                          result?.summary ||
-                          ""
-                        }
-                        jobDescription={jobDescription}
-                        linkedinUrl={linkedinUrl}
-                        linkedinData={linkedinData}
-                        onAnalysisUpdated={setResult}
-                      />
+                      <Suspense fallback={<LazyPanelFallback />}>
+                        <ModelTrainingStudio
+                          result={result}
+                          resumeText={
+                            result?.atsMetadata?.rawText ||
+                            result?.resumeRewriteDraft ||
+                            result?.summary ||
+                            ""
+                          }
+                          jobDescription={jobDescription}
+                          linkedinUrl={linkedinUrl}
+                          linkedinData={linkedinData}
+                          onAnalysisUpdated={setResult}
+                        />
+                      </Suspense>
                     </PanelErrorBoundary>
                   </div>
                 </div>
@@ -5384,10 +5368,12 @@ AWS Certified Solutions Architect – Associate (2022)`;
 
               {activeStudioTab === "future" && !isExecutiveMode && (
                 <PanelErrorBoundary compact title="Career Forecast Lab">
-                  <FutureIntelligenceTab
-                    result={result}
-                    onOpenTraceDrawer={() => setIsTraceDrawerOpen(true)}
-                  />
+                  <Suspense fallback={<LazyPanelFallback />}>
+                    <FutureIntelligenceTab
+                      result={result}
+                      onOpenTraceDrawer={() => setIsTraceDrawerOpen(true)}
+                    />
+                  </Suspense>
                 </PanelErrorBoundary>
               )}
             </div>
@@ -5454,35 +5440,37 @@ AWS Certified Solutions Architect – Associate (2022)`;
                 </button>
               </div>
               <div className="flex-1 min-h-0">
-                <AtsCopilotChat
-                  compact
-                  messages={sharedChatMessages}
-                  onMessagesChange={setSharedChatMessages}
-                  persona={sharedChatPersona}
-                  onPersonaChange={setSharedChatPersona}
-                  modelMode={sharedChatModelMode}
-                  onModelModeChange={setSharedChatModelMode}
-                  resumeText={
-                    result?.atsMetadata?.rawText ||
-                    result?.resumeRewriteDraft ||
-                    result?.summary ||
-                    result?.executiveSummary ||
-                    ""
-                  }
-                  jobDescription={jobDescription}
-                  analysisResult={result}
-                  currentResumeData={sharedResumeData}
-                  onApplyPatch={handleApplyPatchFromDrawer}
-                  onApplyAllPatches={handleApplyBatchPatchesFromDrawer}
-                  isBatchApplying={isBatchApplyingPatches}
-                  onUndoLastPatch={handleUndoBatchFromDrawer}
-                  canUndo={Boolean(batchUndoSnapshot)}
-                  onOpenBuilder={() => {
-                    setIsCopilotDrawerOpen(false);
-                    setIsResumeBuilderOpen(true);
-                  }}
-                  externalPromptRequest={copilotExternalPrompt}
-                />
+                <Suspense fallback={<LazyPanelFallback />}>
+                  <AtsCopilotChat
+                    compact
+                    messages={sharedChatMessages}
+                    onMessagesChange={setSharedChatMessages}
+                    persona={sharedChatPersona}
+                    onPersonaChange={setSharedChatPersona}
+                    modelMode={sharedChatModelMode}
+                    onModelModeChange={setSharedChatModelMode}
+                    resumeText={
+                      result?.atsMetadata?.rawText ||
+                      result?.resumeRewriteDraft ||
+                      result?.summary ||
+                      result?.executiveSummary ||
+                      ""
+                    }
+                    jobDescription={jobDescription}
+                    analysisResult={result}
+                    currentResumeData={sharedResumeData}
+                    onApplyPatch={handleApplyPatchFromDrawer}
+                    onApplyAllPatches={handleApplyBatchPatchesFromDrawer}
+                    isBatchApplying={isBatchApplyingPatches}
+                    onUndoLastPatch={handleUndoBatchFromDrawer}
+                    canUndo={Boolean(batchUndoSnapshot)}
+                    onOpenBuilder={() => {
+                      setIsCopilotDrawerOpen(false);
+                      setIsResumeBuilderOpen(true);
+                    }}
+                    externalPromptRequest={copilotExternalPrompt}
+                  />
+                </Suspense>
               </div>
             </div>
           )}
@@ -5490,42 +5478,50 @@ AWS Certified Solutions Architect – Associate (2022)`;
       )}
 
       {/* Interactive ATS Resume Generator & AI Coach Modal */}
-      <PanelErrorBoundary compact title="ATS Resume Studio">
-        <ResumeBuilderModal
-          isOpen={isResumeBuilderOpen}
-          onClose={() => setIsResumeBuilderOpen(false)}
-          rawResumeText={
-            result?.atsMetadata?.rawText ||
-            result?.resumeRewriteDraft ||
-            result?.summary ||
-            result?.executiveSummary ||
-            file?.name ||
-            ""
-          }
-          jobDescription={jobDescription}
-          analysisResult={result}
-          initialSkillToFrame={selectedSkillToFrame}
-          sharedResumeData={sharedResumeData}
-          onSharedResumeDataChange={setSharedResumeData}
-          sharedChatMessages={sharedChatMessages}
-          onSharedChatMessagesChange={setSharedChatMessages}
-          sharedPersona={sharedChatPersona}
-          onSharedPersonaChange={setSharedChatPersona}
-          sharedModelMode={sharedChatModelMode}
-          onSharedModelModeChange={setSharedChatModelMode}
-          pendingPatchToApply={pendingPatchToApply}
-          onClearPendingPatch={() => setPendingPatchToApply(null)}
-        />
-      </PanelErrorBoundary>
+      {isResumeBuilderOpen && (
+        <PanelErrorBoundary compact title="ATS Resume Studio">
+          <Suspense fallback={null}>
+            <ResumeBuilderModal
+              isOpen={isResumeBuilderOpen}
+              onClose={() => setIsResumeBuilderOpen(false)}
+              rawResumeText={
+                result?.atsMetadata?.rawText ||
+                result?.resumeRewriteDraft ||
+                result?.summary ||
+                result?.executiveSummary ||
+                file?.name ||
+                ""
+              }
+              jobDescription={jobDescription}
+              analysisResult={result}
+              initialSkillToFrame={selectedSkillToFrame}
+              sharedResumeData={sharedResumeData}
+              onSharedResumeDataChange={setSharedResumeData}
+              sharedChatMessages={sharedChatMessages}
+              onSharedChatMessagesChange={setSharedChatMessages}
+              sharedPersona={sharedChatPersona}
+              onSharedPersonaChange={setSharedChatPersona}
+              sharedModelMode={sharedChatModelMode}
+              onSharedModelModeChange={setSharedChatModelMode}
+              pendingPatchToApply={pendingPatchToApply}
+              onClearPendingPatch={() => setPendingPatchToApply(null)}
+            />
+          </Suspense>
+        </PanelErrorBoundary>
+      )}
 
       {/* Collapsible Analysis Engine Trace Log Drawer */}
-      <EngineTraceDrawer
-        isOpen={isTraceDrawerOpen}
-        onClose={() => setIsTraceDrawerOpen(false)}
-        serverTraces={result?.futureIntelligence?.engineTrace || []}
-        clientTraces={clientTraces}
-        attestationDigest={result?.futureIntelligence?.attestation?.attestationDigest}
-      />
+      {isTraceDrawerOpen && (
+        <Suspense fallback={null}>
+          <EngineTraceDrawer
+            isOpen={isTraceDrawerOpen}
+            onClose={() => setIsTraceDrawerOpen(false)}
+            serverTraces={result?.futureIntelligence?.engineTrace || []}
+            clientTraces={clientTraces}
+            attestationDigest={result?.futureIntelligence?.attestation?.attestationDigest}
+          />
+        </Suspense>
+      )}
 
       {/* Printable Report Component for PDF Export */}
       <FullReportPrintView ref={fullReportPrintRef} result={result} />

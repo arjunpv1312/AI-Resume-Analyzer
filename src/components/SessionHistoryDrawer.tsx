@@ -12,8 +12,8 @@ import {
   X,
 } from "lucide-react";
 import { AnalysisResult } from "../types";
-import { AtsResumeData } from "../utils/docxExport";
-import { HighlightData, StickyNoteData } from "./PdfAnnotatorPanel";
+import type { AtsResumeData } from "../utils/docxExport";
+import type { HighlightData, StickyNoteData } from "./PdfAnnotatorPanel";
 
 export interface AnalysisHistoryItem {
   id: string;

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { AtsResumeData } from "../utils/docxExport";
+import type { AtsResumeData } from "../utils/docxExport";
 
 export interface SectionStrengthMetric {
   id: "contact" | "summary" | "experience" | "skills" | "education";

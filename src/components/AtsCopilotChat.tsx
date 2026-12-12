@@ -24,7 +24,7 @@ import {
   AtsChatPersona,
   AtsResumePatch,
 } from "../types";
-import { AtsResumeData } from "../utils/docxExport";
+import type { AtsResumeData } from "../utils/docxExport";
 
 interface AtsCopilotChatProps {
   messages: AtsChatMessage[];

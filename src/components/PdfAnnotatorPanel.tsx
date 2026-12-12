@@ -23,7 +23,6 @@ import {
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
-import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { GlassCard } from "./ScorecardPrimitives";
 import { AnalysisResult } from "../types";
 import { sanitizeWinAnsi } from "../utils/pdfTextHelpers";
@@ -340,6 +339,7 @@ export function PdfAnnotatorPanel({
     setIsExportingPdf(true);
     setExportError(null);
     try {
+      const { PDFDocument, rgb, StandardFonts } = await import("pdf-lib");
       const arrayBuffer = await file.arrayBuffer();
       const pdfDoc = await PDFDocument.load(arrayBuffer);
       const pages = pdfDoc.getPages();

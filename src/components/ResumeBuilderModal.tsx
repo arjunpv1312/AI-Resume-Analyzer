@@ -32,12 +32,9 @@ if (!pdfjs.GlobalWorkerOptions.workerSrc) {
     import.meta.url,
   ).toString();
 }
-import { AtsResumeData, exportAtsResumeToDocx } from "../utils/docxExport";
-import {
-  AtsBuilderTemplateStyle,
-  generateAtsResumePdfBlob,
-  downloadAtsResumePdf,
-} from "../utils/pdfExport";
+import type { AtsResumeData } from "../utils/docxExport";
+import type { AtsBuilderTemplateStyle } from "../utils/pdfExport";
+import { applyPatchToSnapshot } from "../utils/resumePatch";
 import { useAtsScoreEngine } from "../hooks/useAtsScoreEngine";
 import { AtsCopilotChat } from "./AtsCopilotChat";
 import {
@@ -66,55 +63,7 @@ interface ResumeBuilderModalProps {
   onClearPendingPatch?: () => void;
 }
 
-export const applyPatchToSnapshot = (
-  prev: AtsResumeData,
-  patch: AtsResumePatch
-): AtsResumeData => {
-  const next: AtsResumeData = JSON.parse(JSON.stringify(prev));
-  if (patch.targetSection === "title") {
-    next.title = patch.afterText;
-  } else if (patch.targetSection === "summary") {
-    next.summary = patch.afterText;
-  } else if (patch.targetSection === "skills") {
-    const existingCore = next.skills?.core || [];
-    const toAdd =
-      patch.skillsToAdd && patch.skillsToAdd.length > 0
-        ? patch.skillsToAdd
-        : patch.afterText
-            .replace(/^adds?:\s*/i, "")
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean);
-    const merged = Array.from(new Set([...existingCore, ...toAdd]));
-    next.skills = { ...(next.skills || {}), core: merged };
-  } else if (patch.targetSection === "experience") {
-    if (!next.experience || next.experience.length === 0) {
-      next.experience = [
-        {
-          id: `exp_${Date.now()}`,
-          company: "Target Organization",
-          position: next.title || "Lead Engineer",
-          duration: "Present",
-          bulletPoints: [patch.afterText],
-        },
-      ];
-    } else {
-      const eIdx = Math.min(Math.max(0, patch.expIndex ?? 0), next.experience.length - 1);
-      const bullets = [...(next.experience[eIdx].bulletPoints || [])];
-      if (
-        typeof patch.bulletIndex === "number" &&
-        patch.bulletIndex >= 0 &&
-        patch.bulletIndex < bullets.length
-      ) {
-        bullets[patch.bulletIndex] = patch.afterText;
-      } else {
-        bullets.push(patch.afterText);
-      }
-      next.experience[eIdx] = { ...next.experience[eIdx], bulletPoints: bullets };
-    }
-  }
-  return next;
-};
+export { applyPatchToSnapshot };
 
 export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
   isOpen,
@@ -252,6 +201,7 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
     const timer = setTimeout(async () => {
       try {
         setIsGeneratingPdf(true);
+        const { generateAtsResumePdfBlob } = await import("../utils/pdfExport");
         const blob = await generateAtsResumePdfBlob(resumeData, templateStyle);
         const url = URL.createObjectURL(blob);
         if (isMounted) {
@@ -430,6 +380,7 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
     if (!resumeData) return;
     try {
       setIsDownloadingDocx(true);
+      const { exportAtsResumeToDocx } = await import("../utils/docxExport");
       await exportAtsResumeToDocx(resumeData);
       setDocxDownloaded(true);
       setTimeout(() => setDocxDownloaded(false), 3000);
@@ -444,6 +395,7 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
     if (!resumeData) return;
     try {
       setIsDownloadingPdf(true);
+      const { downloadAtsResumePdf } = await import("../utils/pdfExport");
       await downloadAtsResumePdf(resumeData, templateStyle);
     } catch (err) {
       console.error("PDF download failed:", err);

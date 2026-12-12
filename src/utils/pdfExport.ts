@@ -1,5 +1,5 @@
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
-import { AtsResumeData } from "./docxExport";
+import type { AtsResumeData } from "./docxExport";
 import { sanitizeWinAnsi, wrapWinAnsiText } from "./pdfTextHelpers";
 import { sanitizeDownloadFilenameStem, triggerBlobDownload } from "./fileDownload";
 
