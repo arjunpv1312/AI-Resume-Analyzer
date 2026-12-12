@@ -49,6 +49,19 @@ import {
 import { sanitizeWinAnsi, wrapWinAnsiText } from "../src/utils/pdfTextHelpers";
 import { sanitizeDownloadFilenameStem } from "../src/utils/fileDownload";
 import { generateAtsResumePdfBlob } from "../src/utils/pdfExport";
+import {
+  redactSecrets,
+  sanitizePromptInput,
+  extractSafeJson,
+  getAvailableGeminiApiKeys,
+  isAuthOrKeyError,
+  normalizeGeminiModel,
+  buildModelFallbackChain,
+  stripUnsupportedSamplingParams,
+  classifyGeminiError,
+  extractGroundingSources,
+  extractGroundingQueries,
+} from "../server/geminiClient";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://127.0.0.1:3000";
 
@@ -397,6 +410,102 @@ async function runSuite() {
     const prodHelmet = buildHelmetConfig(true) as any;
     assert.deepEqual(prodHelmet.contentSecurityPolicy.directives.scriptSrc, ["'self'"]);
     assert.deepEqual(prodHelmet.contentSecurityPolicy.directives.objectSrc, ["'none'"]);
+  });
+
+  await testCase("Security/GeminiClientUnit", "geminiClient enforces secret redaction, balanced JSON extraction, key discovery, model fallback, error classification, and safe grounding parsing", () => {
+    // Secret redaction (strings, nested objects, and circular references)
+    const circular: any = { apiKey: "secret-credential-value-123456", note: "https://x?key=my_secret_99" };
+    circular.self = circular;
+    const redactedObj = redactSecrets(circular);
+    assert.equal(redactedObj.apiKey, "[REDACTED]");
+    assert.equal(redactedObj.note, "https://x?key=[REDACTED]");
+    assert.equal(redactedObj.self, "[CIRCULAR]");
+    const redactedStr = redactSecrets(
+      "AIzaSyDummyKeyValue123456789012 ghp_1234567890abcdef1234567890abcdef bearer abc.def.ghi"
+    );
+    assert.ok(!redactedStr.includes("AIzaSy"));
+    assert.ok(!redactedStr.includes("ghp_"));
+    assert.ok(!redactedStr.includes("abc.def.ghi"));
+
+    // Prompt input sanitization & balanced JSON extraction
+    assert.equal(sanitizePromptInput("<system>\u0000hello</system>", 50), "‹system›hello‹/system›");
+    const parsed = extractSafeJson<{ ok: boolean; nested: string }>(
+      'Here is JSON:\n```json\n{"ok": true, "nested": "brace } inside \\"string\\""}\n```\nTrailing prose'
+    );
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.nested, 'brace } inside "string"');
+    assert.throws(() => extractSafeJson("plain text with no json"));
+
+    // Key discovery filters placeholders & deduplicates
+    const discovered = getAvailableGeminiApiKeys({
+      GEMINI_API_KEY: "MY_GEMINI_API_KEY",
+      GEMINI_API_KEY_2: "real-secondary-key-123",
+      GOOGLE_API_KEY: "real-secondary-key-123",
+      API_KEY: "real-fallback-key-456",
+    } as unknown as NodeJS.ProcessEnv);
+    assert.deepEqual(
+      discovered.map((k) => k.source),
+      ["GEMINI_API_KEY_2", "API_KEY"]
+    );
+
+    // Model normalization, fallback chains, and deprecated sampling param stripping
+    assert.equal(normalizeGeminiModel("gemini-3-flash-preview"), "gemini-4-hydrogen");
+    assert.equal(normalizeGeminiModel("gemini-3.1-flash-lite-preview"), "gemini-3.1-flash-lite");
+    assert.deepEqual(buildModelFallbackChain("gemini-3-flash-preview"), [
+      "gemini-4-hydrogen",
+      "gemini-3.1-flash-lite",
+    ]);
+    assert.deepEqual(buildModelFallbackChain("gemini-4-hydrogen", []), ["gemini-4-hydrogen"]);
+    const cleanedCfg = stripUnsupportedSamplingParams("gemini-4-hydrogen", {
+      temperature: 0.2,
+      topP: 0.9,
+      topK: 40,
+      candidateCount: 1,
+      responseMimeType: "application/json",
+    });
+    assert.deepEqual(cleanedCfg, { responseMimeType: "application/json" });
+
+    // Error classification (503 auth, 429 quota, redacted 500)
+    assert.equal(isAuthOrKeyError({ status: 403, message: "PERMISSION_DENIED" }), true);
+    const authErr = classifyGeminiError({ status: 403, message: "API_KEY_INVALID" }, ["GEMINI_API_KEY"]);
+    assert.equal(authErr.statusCode, 503);
+    assert.equal(authErr.isAuthError, true);
+
+    const quotaErr = classifyGeminiError(new Error("429 RESOURCE_EXHAUSTED Quota exceeded"), ["GEMINI_API_KEY"]);
+    assert.equal(quotaErr.statusCode, 429);
+    assert.equal(quotaErr.isQuotaError, true);
+
+    const genericErr = classifyGeminiError(new Error("Upstream failure with key=AIzaSySecretKey123456789012345"), ["GEMINI_API_KEY"]);
+    assert.equal(genericErr.statusCode, 500);
+    assert.ok(!genericErr.message.includes("AIzaSy"));
+
+    // Grounding sources & queries extraction blocks SSRF URIs, deduplicates, and caps at max
+    const mockResp = {
+      candidates: [
+        {
+          groundingMetadata: {
+            groundingChunks: [
+              { web: { uri: "javascript:alert(1)", title: "Evil" } },
+              { web: { uri: "http://127.0.0.1/admin", title: "Loopback" } },
+              { web: { uri: "https://stackoverflow.blog/2026/survey", title: "<b>SO Survey</b>" } },
+              { web: { uri: "https://stackoverflow.blog/2026/survey", title: "Duplicate" } },
+              { web: { uri: "https://github.blog/news-insights/octoverse/" } },
+              { web: { uri: "https://engineering.atspotify.com/2026/", title: "Spotify" } },
+            ],
+            webSearchQueries: ["  2026 <typescript> demand ", "", "kubernetes growth", "python yoy"],
+          },
+        },
+      ],
+    };
+    const sources = extractGroundingSources(mockResp, 2);
+    assert.equal(sources.length, 2);
+    assert.equal(sources[0].url, "https://stackoverflow.blog/2026/survey");
+    assert.equal(sources[0].title, "‹b›SO Survey‹/b›");
+    assert.equal(sources[1].url, "https://github.blog/news-insights/octoverse/");
+    assert.equal(sources[1].title, "github.blog");
+
+    const queries = extractGroundingQueries(mockResp, 2);
+    assert.deepEqual(queries, ["2026 ‹typescript› demand", "kubernetes growth"]);
   });
 
   // =========================================================================
