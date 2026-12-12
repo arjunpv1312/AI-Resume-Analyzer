@@ -15,6 +15,7 @@ import {
   Image as ImageIcon,
   Compass,
 } from "lucide-react";
+import { triggerBlobDownload } from "../utils/fileDownload";
 
 export interface VerifiedTrustBadgeCardProps {
   credibilityScore: number | null;
@@ -661,14 +662,7 @@ Credential URL: ${badgeSvgUrl}`;
 </svg>`;
 
     const blob = new Blob([svgContent], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `verified-trust-badge-${effectiveScore}.svg`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(blob, `verified-trust-badge-${effectiveScore}.svg`);
   };
 
   if (!hasLinkedIn) {

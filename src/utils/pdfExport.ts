@@ -1,5 +1,7 @@
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { AtsResumeData } from "./docxExport";
+import { sanitizeWinAnsi, wrapWinAnsiText } from "./pdfTextHelpers";
+import { sanitizeDownloadFilenameStem, triggerBlobDownload } from "./fileDownload";
 
 export type AtsBuilderTemplateStyle =
   | "classic-executive"
@@ -43,30 +45,7 @@ export async function generateAtsResumePdfBlob(
     }
   };
 
-  // Helper to wrap text cleanly
-  const wrapText = (text: string, maxWidth: number, font: any, fontSize: number): string[] => {
-    const cleanText = text.replace(/[\r\n]+/g, " ").trim();
-    if (!cleanText) return [];
-    const words = cleanText.split(/\s+/);
-    const lines: string[] = [];
-    let currentLine = words[0];
-
-    for (let i = 1; i < words.length; i++) {
-      const word = words[i];
-      const testLine = `${currentLine} ${word}`;
-      const width = font.widthOfTextAtSize(testLine, fontSize);
-      if (width <= maxWidth) {
-        currentLine = testLine;
-      } else {
-        lines.push(currentLine);
-        currentLine = word;
-      }
-    }
-    if (currentLine) {
-      lines.push(currentLine);
-    }
-    return lines;
-  };
+  const wrapText = wrapWinAnsiText;
 
   // Helper to draw horizontal divider
   const drawDivider = () => {
@@ -84,7 +63,7 @@ export async function generateAtsResumePdfBlob(
   const drawSectionHeader = (title: string) => {
     ensureSpace(24);
     currentY -= isCompact ? 4 : 6;
-    currentPage.drawText(title.toUpperCase(), {
+    currentPage.drawText(sanitizeWinAnsi(title).toUpperCase(), {
       x: marginX,
       y: currentY,
       size: isCompact ? 10 : 10.5,
@@ -102,7 +81,7 @@ export async function generateAtsResumePdfBlob(
   };
 
   // 1. Candidate Name (Centered or Left-aligned for Modern Minimalist, Bold, 17pt)
-  const nameText = (data.name || "Candidate Name").trim();
+  const nameText = sanitizeWinAnsi(data.name || "Candidate Name") || "Candidate Name";
   const nameSize = isCompact ? 16 : 17;
   const nameWidth = boldFont.widthOfTextAtSize(nameText, nameSize);
   const nameX = isModern ? marginX : Math.max(marginX, (pageWidth - nameWidth) / 2);
@@ -118,31 +97,34 @@ export async function generateAtsResumePdfBlob(
 
   // 2. Target Title
   if (data.title) {
-    const titleText = data.title.trim();
-    const titleSize = 10.5;
-    const titleWidth = boldFont.widthOfTextAtSize(titleText, titleSize);
-    const titleX = isModern ? marginX : Math.max(marginX, (pageWidth - titleWidth) / 2);
+    const titleText = sanitizeWinAnsi(data.title);
+    if (titleText) {
+      const titleSize = 10.5;
+      const titleWidth = boldFont.widthOfTextAtSize(titleText, titleSize);
+      const titleX = isModern ? marginX : Math.max(marginX, (pageWidth - titleWidth) / 2);
 
-    currentPage.drawText(titleText, {
-      x: titleX,
-      y: currentY,
-      size: titleSize,
-      font: boldFont,
-      color: isModern ? accentColor : rgb(0.25, 0.35, 0.48),
-    });
-    currentY -= 14;
+      currentPage.drawText(titleText, {
+        x: titleX,
+        y: currentY,
+        size: titleSize,
+        font: boldFont,
+        color: isModern ? accentColor : rgb(0.25, 0.35, 0.48),
+      });
+      currentY -= 14;
+    }
   }
 
   // 3. Contact Line (Pipe-separated, Centered, 9pt)
   const contactItems: string[] = [];
-  if (data.contact?.phone) contactItems.push(data.contact.phone);
-  if (data.contact?.email) contactItems.push(data.contact.email);
-  if (data.contact?.location) contactItems.push(data.contact.location);
-  if (data.contact?.linkedin) contactItems.push(data.contact.linkedin);
-  if (data.contact?.portfolio) contactItems.push(data.contact.portfolio);
+  if (data.contact?.phone) contactItems.push(sanitizeWinAnsi(data.contact.phone));
+  if (data.contact?.email) contactItems.push(sanitizeWinAnsi(data.contact.email));
+  if (data.contact?.location) contactItems.push(sanitizeWinAnsi(data.contact.location));
+  if (data.contact?.linkedin) contactItems.push(sanitizeWinAnsi(data.contact.linkedin));
+  if (data.contact?.portfolio) contactItems.push(sanitizeWinAnsi(data.contact.portfolio));
 
-  if (contactItems.length > 0) {
-    const contactLine = contactItems.join("  |  ");
+  const cleanContactItems = contactItems.filter(Boolean);
+  if (cleanContactItems.length > 0) {
+    const contactLine = cleanContactItems.join("  |  ");
     const contactSize = 9;
     const contactWidth = regularFont.widthOfTextAtSize(contactLine, contactSize);
     const contactX = Math.max(marginX, (pageWidth - contactWidth) / 2);
@@ -184,8 +166,10 @@ export async function generateAtsResumePdfBlob(
       ensureSpace(28);
 
       // Title & Company (Left) and Duration (Right)
-      const titleCompany = `${exp.position || "Role"} — ${exp.company || "Company"}${exp.location ? ` (${exp.location})` : ""}`;
-      const duration = exp.duration || "";
+      const titleCompany = sanitizeWinAnsi(
+        `${exp.position || "Role"} - ${exp.company || "Company"}${exp.location ? ` (${exp.location})` : ""}`
+      );
+      const duration = sanitizeWinAnsi(exp.duration || "");
 
       currentPage.drawText(titleCompany, {
         x: marginX,
@@ -274,8 +258,8 @@ export async function generateAtsResumePdfBlob(
 
     for (const edu of data.education) {
       ensureSpace(15);
-      const degreeInst = `${edu.degree || "Degree"}, ${edu.institution || "Institution"}`;
-      const year = edu.year || "";
+      const degreeInst = sanitizeWinAnsi(`${edu.degree || "Degree"}, ${edu.institution || "Institution"}`);
+      const year = sanitizeWinAnsi(edu.year || "");
 
       currentPage.drawText(degreeInst, {
         x: marginX,
@@ -305,7 +289,9 @@ export async function generateAtsResumePdfBlob(
 
     for (const proj of data.projects) {
       ensureSpace(16);
-      const projHeader = `${proj.name || "Project"}${proj.description ? ` — ${proj.description}` : ""}`;
+      const projHeader = sanitizeWinAnsi(
+        `${proj.name || "Project"}${proj.description ? ` - ${proj.description}` : ""}`
+      );
       currentPage.drawText(projHeader, {
         x: marginX,
         y: currentY,
@@ -357,13 +343,6 @@ export async function downloadAtsResumePdf(
   templateStyle: AtsBuilderTemplateStyle = "classic-executive"
 ): Promise<void> {
   const blob = await generateAtsResumePdfBlob(data, templateStyle);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  const fileName = (data.name || "Candidate").replace(/[^a-zA-Z0-9]/g, "_");
-  a.download = `${fileName}_ATS_Optimized_Resume.pdf`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const fileName = sanitizeDownloadFilenameStem(data.name || "Candidate", "Candidate");
+  triggerBlobDownload(blob, `${fileName}_ATS_Optimized_Resume.pdf`);
 }

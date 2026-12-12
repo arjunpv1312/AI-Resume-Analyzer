@@ -7,6 +7,7 @@ import {
   AlignmentType,
   BorderStyle,
 } from "docx";
+import { sanitizeDownloadFilenameStem, triggerBlobDownload } from "./fileDownload";
 
 export interface AtsResumeData {
   name: string;
@@ -341,13 +342,6 @@ export async function exportAtsResumeToDocx(data: AtsResumeData): Promise<void> 
   });
 
   const blob = await Packer.toBlob(doc);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  const fileName = (data.name || "Candidate").replace(/[^a-zA-Z0-9]/g, "_");
-  a.download = `${fileName}_ATS_Optimized_Resume.docx`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const fileName = sanitizeDownloadFilenameStem(data.name || "Candidate", "Candidate");
+  triggerBlobDownload(blob, `${fileName}_ATS_Optimized_Resume.docx`);
 }

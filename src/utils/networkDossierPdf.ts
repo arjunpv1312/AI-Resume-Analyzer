@@ -4,6 +4,8 @@ import {
   CircleCategory,
   EXECUTIVE_NETWORK_CONTACTS,
 } from "../components/LinkedInConnectionNetwork";
+import { sanitizeWinAnsi, wrapWinAnsiText as wrapText } from "./pdfTextHelpers";
+import { sanitizeDownloadFilenameStem, triggerBlobDownload } from "./fileDownload";
 
 export interface NetworkDossierTrustFactor {
   name: string;
@@ -31,26 +33,6 @@ export interface NetworkDossierInput {
   overallAtsScore?: number;
 }
 
-/**
- * Sanitizes text to safe WinAnsi characters supported by pdf-lib StandardFonts.
- */
-function sanitizeWinAnsi(input: unknown): string {
-  const raw = String(input ?? "");
-  return raw
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[\u2013\u2014]/g, "-")
-    .replace(/\u2026/g, "...")
-    .replace(/\u2192/g, "->")
-    .replace(/\u2713|\u2714/g, "[Verified]")
-    .replace(/\u2022|\u25CF/g, "-")
-    .replace(/[\r\n\t]+/g, " ")
-    // Strip characters outside printable ASCII + basic Latin-1 supplement
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, "")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-}
-
 function hexToRgb(hex: string): RGB {
   const cleaned = hex.replace("#", "");
   if (cleaned.length !== 6) return rgb(0.43, 0.16, 0.85);
@@ -58,31 +40,6 @@ function hexToRgb(hex: string): RGB {
   const g = parseInt(cleaned.slice(2, 4), 16) / 255;
   const b = parseInt(cleaned.slice(4, 6), 16) / 255;
   return rgb(r, g, b);
-}
-
-function wrapText(
-  text: string,
-  maxWidth: number,
-  font: PDFFont,
-  fontSize: number
-): string[] {
-  const clean = sanitizeWinAnsi(text);
-  if (!clean) return [];
-  const words = clean.split(" ");
-  const lines: string[] = [];
-  let current = words[0];
-
-  for (let i = 1; i < words.length; i++) {
-    const candidate = `${current} ${words[i]}`;
-    if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
-      current = candidate;
-    } else {
-      lines.push(current);
-      current = words[i];
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
 }
 
 function deriveCleanHandle(linkedinUrl?: string): string {
@@ -858,15 +815,9 @@ export async function downloadNetworkDossierPdf(
   input: NetworkDossierInput
 ): Promise<void> {
   const blob = await generateNetworkDossierPdfBlob(input);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  const safeName = sanitizeWinAnsi(input.candidateName || "Executive")
-    .replace(/[^a-zA-Z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  a.download = `${safeName || "Executive"}_LinkedIn_Network_Trust_Dossier.pdf`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const safeName = sanitizeDownloadFilenameStem(
+    sanitizeWinAnsi(input.candidateName || "Executive"),
+    "Executive"
+  );
+  triggerBlobDownload(blob, `${safeName}_LinkedIn_Network_Trust_Dossier.pdf`);
 }

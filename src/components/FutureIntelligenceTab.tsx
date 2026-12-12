@@ -33,6 +33,7 @@ import type {
   SkillHalfLifeNode,
 } from "../types";
 import { runCareerMonteCarloSimulation } from "../utils/monteCarloClient";
+import { triggerBlobDownload } from "../utils/fileDownload";
 
 interface FutureIntelligenceTabProps {
   result: AnalysisResult;
@@ -354,14 +355,7 @@ export const FutureIntelligenceTab: React.FC<FutureIntelligenceTabProps> = ({
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json;charset=utf-8",
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "Skill_Verification_Proof_5026.json";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(blob, "Skill_Verification_Proof_5026.json");
   };
 
   const getTierBadgeStyle = (tier: SkillHalfLifeNode["tier"]) => {

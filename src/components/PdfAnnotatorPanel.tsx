@@ -26,6 +26,8 @@ import "react-pdf/dist/Page/TextLayer.css";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { GlassCard } from "./ScorecardPrimitives";
 import { AnalysisResult } from "../types";
+import { sanitizeWinAnsi } from "../utils/pdfTextHelpers";
+import { triggerBlobDownload } from "../utils/fileDownload";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
@@ -377,14 +379,17 @@ export function PdfAnnotatorPanel({
           const { width: pdfWidth, height: pdfHeight } = page.getSize();
           const scale = pdfWidth / renderWidth;
           const colorKey = note.color && STICKY_COLOR_CONFIG[note.color] ? note.color : "yellow";
-          const catLabel = STICKY_COLOR_CONFIG[colorKey].label;
+          const catLabel = sanitizeWinAnsi(STICKY_COLOR_CONFIG[colorKey].label);
           const textContent = note.text ? note.text.trim() : "";
           const rawLines = textContent ? textContent.split(/\r?\n/) : ["(Empty Note)"];
           const lines: string[] = [];
           rawLines.forEach((l) => {
-            if (l.length <= 26) lines.push(l);
-            else lines.push(...(l.match(/.{1,26}(\s+|$)/g) || [l]).map((c) => c.trim()));
+            const safeLine = sanitizeWinAnsi(l);
+            if (!safeLine) return;
+            if (safeLine.length <= 26) lines.push(safeLine);
+            else lines.push(...(safeLine.match(/.{1,26}(\s+|$)/g) || [safeLine]).map((c) => c.trim()));
           });
+          if (lines.length === 0) lines.push("(Empty Note)");
           const boxWidth = 145;
           const headerHeight = 16;
           const lineHeight = 11;
@@ -427,14 +432,7 @@ export function PdfAnnotatorPanel({
 
       const pdfBytes = await pdfDoc.save();
       const blob = new Blob([pdfBytes], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `Annotated_${file.name.replace(/\.[^/.]+$/, "")}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, `Annotated_${file.name.replace(/\.[^/.]+$/, "")}.pdf`);
     } catch {
       setExportError("Could not export annotated PDF. Ensure the document is not password-protected.");
     } finally {
@@ -465,14 +463,7 @@ export function PdfAnnotatorPanel({
       });
 
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Notes_${file.name.replace(/\.[^/.]+$/, "")}.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(blob, `Notes_${file.name.replace(/\.[^/.]+$/, "")}.txt`);
   };
 
   const query = sidebarSearch.toLowerCase().trim();

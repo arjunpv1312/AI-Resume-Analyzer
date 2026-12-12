@@ -46,6 +46,9 @@ import {
   clearSessionStorageKeys,
   purgeBrowserSessionStorage,
 } from "../src/utils/sessionPrivacy";
+import { sanitizeWinAnsi, wrapWinAnsiText } from "../src/utils/pdfTextHelpers";
+import { sanitizeDownloadFilenameStem } from "../src/utils/fileDownload";
+import { generateAtsResumePdfBlob } from "../src/utils/pdfExport";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://127.0.0.1:3000";
 
@@ -165,6 +168,43 @@ async function runSuite() {
     assert.doesNotThrow(() =>
       purgeBrowserSessionStorage({ sessionStore: throwingStore, localStore: throwingStore })
     );
+  });
+
+  await testCase("Utils/ExportDeduplication", "Shared sanitizeWinAnsi, wrapWinAnsiText, and sanitizeDownloadFilenameStem prevent pdf-lib WinAnsi crashes and sanitize export stems", async () => {
+    assert.equal(sanitizeWinAnsi("Staff 🚀 Lead → AWS ✓ “Quoted” — 2026"), 'Staff Lead -> AWS [Verified] "Quoted" - 2026');
+    assert.equal(sanitizeDownloadFilenameStem("  ../../Alex Chen!@# ", "Candidate"), "Alex_Chen");
+    assert.equal(sanitizeDownloadFilenameStem("///", "Executive"), "Executive");
+
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const wrapped = wrapWinAnsiText("Built distributed Kubernetes → Go systems cutting p99 latency 🚀 by 45%", 160, font, 10);
+    assert.ok(wrapped.length >= 2);
+    for (const line of wrapped) {
+      assert.doesNotThrow(() => font.widthOfTextAtSize(line, 10));
+    }
+
+    // Verify full ATS resume PDF export handles emojis, arrows, and checkmarks without throwing
+    const pdfBlob = await generateAtsResumePdfBlob({
+      name: "Alex 🚀 Chen",
+      title: "Staff Engineer → AI Infrastructure ✓",
+      contact: { email: "alex@example.com", location: "San Francisco, CA — Hybrid" },
+      summary: "Scaled microservices 🚀 delivering 99.99% uptime → zero downtime deploys ✓.",
+      experience: [
+        {
+          id: "exp-1",
+          company: "Apex Systems — Cloud",
+          position: "Principal Engineer 🚀",
+          duration: "2022 → Present",
+          bulletPoints: ["Reduced p99 latency by 42% ✓ using Go → Kubernetes pipelines 🚀."],
+        },
+      ],
+      skills: {
+        core: ["TypeScript ✓", "Kubernetes → K8s", "Go 🚀"],
+      },
+      education: [{ id: "edu-1", institution: "MIT — CSAIL", degree: "B.S. Computer Science ✓", year: "2018" }],
+      projects: [{ id: "proj-1", name: "Vector Engine 🚀", description: "High-throughput indexer → 50K QPS", bulletPoints: ["Cut memory 35% ✓"] }],
+    });
+    assert.ok(pdfBlob instanceof Blob && pdfBlob.size > 500, "Generated PDF Blob must be non-empty");
   });
 
   // =========================================================================

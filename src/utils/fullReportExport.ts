@@ -7,6 +7,7 @@ import {
   AlignmentType,
   BorderStyle,
 } from "docx";
+import { sanitizeDownloadFilenameStem, triggerBlobDownload } from "./fileDownload";
 
 export async function exportFullReportToDocx(
   result: any,
@@ -315,13 +316,6 @@ export async function exportFullReportToDocx(
   });
 
   const blob = await Packer.toBlob(doc);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  const cleanName = fileNamePrefix.replace(/[^a-zA-Z0-9]/g, "_");
-  a.download = `${cleanName}_Analysis_Report.docx`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const cleanName = sanitizeDownloadFilenameStem(fileNamePrefix, "Career_Intelligence_Report");
+  triggerBlobDownload(blob, `${cleanName}_Analysis_Report.docx`);
 }
