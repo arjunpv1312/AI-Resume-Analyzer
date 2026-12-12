@@ -62,6 +62,10 @@ import {
   extractGroundingSources,
   extractGroundingQueries,
 } from "../server/geminiClient";
+import {
+  escapeXml,
+  parseSafeLinkedInUsername,
+} from "../server/routes/linkedinRoutes";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://127.0.0.1:3000";
 
@@ -1194,6 +1198,21 @@ async function runSuite() {
     assert.equal(after.trainingEpoch, baseline.trainingEpoch, "Shared server trainingEpoch must remain unmutated");
     assert.equal(after.customPromptFocus, "", "Shared server customPromptFocus must remain empty");
     assert.deepEqual(after.weights, baseline.weights, "Shared server weights must remain unmutated");
+  });
+
+  await testCase("Security/LinkedinRouterUnit", "linkedinRoutes exports escapeXml and parseSafeLinkedInUsername with XSS & non-LinkedIn URL protections", () => {
+    assert.equal(
+      escapeXml(`<svg onload="alert('x')">&`),
+      "&lt;svg onload=&quot;alert(&#39;x&#39;)&quot;&gt;&amp;"
+    );
+
+    assert.equal(parseSafeLinkedInUsername("https://www.linkedin.com/in/alex-chen_99/?trk=public#about"), "alex-chen_99");
+    assert.equal(parseSafeLinkedInUsername("in/alex-chen"), "alex-chen");
+    assert.equal(parseSafeLinkedInUsername("@alex-chen"), "alex-chen");
+    assert.equal(parseSafeLinkedInUsername("https://evil.example.com/in/alex-chen"), null);
+    assert.equal(parseSafeLinkedInUsername("https://169.254.169.254/in/metadata"), null);
+    assert.equal(parseSafeLinkedInUsername("not-a-linkedin-url.evil.com/in/user"), null);
+    assert.equal(parseSafeLinkedInUsername("a"), null);
   });
 
   // =========================================================================
