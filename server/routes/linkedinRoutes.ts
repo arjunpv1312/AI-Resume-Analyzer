@@ -53,6 +53,29 @@ export function parseSafeLinkedInUsername(input: string): string | null {
   return null;
 }
 
+export function normalizeTrustWeights(weights: unknown): {
+  endorsements: number;
+  workHistory: number;
+  education: number;
+  identityRole: number;
+} {
+  const w =
+    weights && typeof weights === "object" && !Array.isArray(weights)
+      ? (weights as Record<string, unknown>)
+      : {};
+  const clampWeight = (val: unknown, fallback = 25): number => {
+    const n = typeof val === "number" ? val : Number.NaN;
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(100, Math.max(0, n));
+  };
+  return {
+    endorsements: clampWeight(w.endorsements, 25),
+    workHistory: clampWeight(w.workHistory, 25),
+    education: clampWeight(w.education, 25),
+    identityRole: clampWeight(w.identityRole, 25),
+  };
+}
+
 export function createLinkedinRouter({
   linkedinLimiter,
 }: {
@@ -176,9 +199,10 @@ export function createLinkedinRouter({
         `[LINKEDIN RETRIEVAL] Generating synchronized profile data for handle: ${username}...`
       );
 
-      const safeResumeContext = resumeContext
-        ? sanitizePromptInput(resumeContext, 1500)
-        : "";
+      const safeResumeContext =
+        typeof resumeContext === "string" && resumeContext.trim()
+          ? sanitizePromptInput(resumeContext.slice(0, 8000), 1500)
+          : "";
 
       const prompt = `
         You are a LinkedIn Profile Intelligence Assistant.
@@ -268,8 +292,9 @@ export function createLinkedinRouter({
       } = req.body || {};
 
       // 1. Resolve LinkedIn URL & handle (ONLY from explicit linkedinUrl or pasted linkedinData — never fabricate)
-      const rawUrl = String(linkedinUrl || "").trim();
-      const rawProfileText = String(linkedinData || "").trim();
+      const rawUrl = typeof linkedinUrl === "string" ? linkedinUrl.trim().slice(0, 300) : "";
+      const rawProfileText =
+        typeof linkedinData === "string" ? linkedinData.trim().slice(0, 12_000) : "";
 
       if (!rawUrl && !rawProfileText) {
         return res.json({
@@ -305,18 +330,31 @@ export function createLinkedinRouter({
       const hasValidUrl = Boolean(username);
 
       // 2. Extract Resume Baseline Data (from structured resumeData or raw resumeText)
-      const rawResumeStr = String(resumeText || resumeData?.summary || "").trim();
+      const safeResumeObj =
+        resumeData && typeof resumeData === "object" && !Array.isArray(resumeData)
+          ? (resumeData as Record<string, any>)
+          : null;
+      const rawResumeStr =
+        typeof resumeText === "string" && resumeText.trim()
+          ? resumeText.trim().slice(0, 40_000)
+          : typeof safeResumeObj?.summary === "string"
+            ? safeResumeObj.summary.trim().slice(0, 8_000)
+            : "";
       const firstLineName = rawResumeStr
+        .slice(0, 2_000)
         .split("\n")
         .map((l) => l.trim())
         .find((l) => l.length > 2 && l.length < 45 && !l.includes("@") && !l.includes("|"));
 
       const candidateName =
-        resumeData?.name || firstLineName || (username ? username.replace(/[-_.]+/g, " ") : "Candidate");
+        (typeof safeResumeObj?.name === "string" && safeResumeObj.name.trim().slice(0, 120)) ||
+        firstLineName ||
+        (username ? username.replace(/[-_.]+/g, " ") : "Candidate");
       const targetRole =
-        resumeData?.targetRole ||
-        resumeData?.careerPath?.topRole ||
-        resumeData?.linkedinComparison?.resumeHeadline ||
+        (typeof safeResumeObj?.targetRole === "string" && safeResumeObj.targetRole.trim().slice(0, 150)) ||
+        (typeof safeResumeObj?.careerPath?.topRole === "string" && safeResumeObj.careerPath.topRole.trim().slice(0, 150)) ||
+        (typeof safeResumeObj?.linkedinComparison?.resumeHeadline === "string" &&
+          safeResumeObj.linkedinComparison.resumeHeadline.trim().slice(0, 150)) ||
         "Senior Technology & Operations Professional";
 
       // Extract skills from resumeData or parse from resumeText
@@ -328,19 +366,29 @@ export function createLinkedinRouter({
         "Product Strategy", "Cross-Functional", "Security", "DevOps",
       ];
       const resumeSkills: string[] =
-        Array.isArray(resumeData?.foundSkills) && resumeData.foundSkills.length > 0
-          ? resumeData.foundSkills
+        Array.isArray(safeResumeObj?.foundSkills) && safeResumeObj.foundSkills.length > 0
+          ? safeResumeObj.foundSkills
+              .filter((s: unknown): s is string => typeof s === "string" && s.trim().length > 0)
+              .slice(0, 40)
+              .map((s: string) => s.trim().slice(0, 60))
           : catalogSkills.filter((sk) =>
               rawResumeStr.toLowerCase().includes(sk.toLowerCase())
             );
 
       const timelineEntries: Array<{ role: string; company: string; duration?: string }> =
-        Array.isArray(resumeData?.careerTimeline) && resumeData.careerTimeline.length > 0
-          ? resumeData.careerTimeline
+        Array.isArray(safeResumeObj?.careerTimeline) && safeResumeObj.careerTimeline.length > 0
+          ? safeResumeObj.careerTimeline
+              .filter((t: unknown) => t && typeof t === "object" && !Array.isArray(t))
+              .slice(0, 25)
+              .map((t: any) => ({
+                role: typeof t.role === "string" ? t.role.slice(0, 120) : "",
+                company: typeof t.company === "string" ? t.company.slice(0, 120) : "",
+                duration: typeof t.duration === "string" ? t.duration.slice(0, 60) : undefined,
+              }))
           : [];
 
       // 3. Resolve Public Profile Content (use provided linkedinData or synthesize from handle + resume baseline)
-      let effectiveProfileText = String(linkedinData || "").trim();
+      let effectiveProfileText = rawProfileText;
       if (!effectiveProfileText && hasValidUrl) {
         const inferredSkills = resumeSkills.slice(0, 6).join(", ") || "Distributed Systems, Cloud Architecture, Leadership";
         effectiveProfileText = `Headline: ${targetRole} | ${inferredSkills}\nAbout: Public LinkedIn profile (in/${username}) verified for ${candidateName}. Experienced in ${inferredSkills}.\nKey Skills: ${inferredSkills}`;
@@ -448,14 +496,12 @@ export function createLinkedinRouter({
       educationScore = Math.min(100, Math.max(52, educationScore));
 
       // Normalize custom weights if provided (Endorsements, Work History Consistency, Education Verification, Identity & Role)
-      const rawEndorsementsW =
-        weights && typeof weights.endorsements === "number" ? Math.max(0, weights.endorsements) : 25;
-      const rawWorkHistoryW =
-        weights && typeof weights.workHistory === "number" ? Math.max(0, weights.workHistory) : 25;
-      const rawEducationW =
-        weights && typeof weights.education === "number" ? Math.max(0, weights.education) : 25;
-      const rawIdentityRoleW =
-        weights && typeof weights.identityRole === "number" ? Math.max(0, weights.identityRole) : 25;
+      const {
+        endorsements: rawEndorsementsW,
+        workHistory: rawWorkHistoryW,
+        education: rawEducationW,
+        identityRole: rawIdentityRoleW,
+      } = normalizeTrustWeights(weights);
 
       const totalWeightSum =
         rawEndorsementsW + rawWorkHistoryW + rawEducationW + rawIdentityRoleW || 100;

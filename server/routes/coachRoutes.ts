@@ -14,6 +14,220 @@ import {
   executeGeminiChatTurn,
 } from "../geminiClient";
 
+export interface NormalizedResumePayload {
+  name: string;
+  title: string;
+  contact: {
+    email: string;
+    phone: string;
+    location: string;
+    linkedin: string;
+    portfolio: string;
+  };
+  summary: string;
+  experience: Array<{
+    id: string;
+    company: string;
+    position: string;
+    duration: string;
+    location: string;
+    bulletPoints: string[];
+  }>;
+  education: Array<{
+    id: string;
+    degree: string;
+    institution: string;
+    year: string;
+    location: string;
+  }>;
+  skills: {
+    core: string[];
+    tools: string[];
+    methodologies: string[];
+  };
+  projects: Array<{
+    id: string;
+    name: string;
+    description: string;
+    bulletPoints: string[];
+  }>;
+  estimatedAtsScore: number;
+}
+
+export function clampAiScore(raw: unknown, fallback = 75): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(100, Math.max(0, Math.round(num)));
+}
+
+export function toBoundedPlainText(raw: unknown, maxLen: number, fallback = ""): string {
+  if (typeof raw !== "string") return fallback;
+  const cleaned = raw.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "").trim();
+  if (!cleaned) return fallback;
+  return cleaned.slice(0, maxLen);
+}
+
+export function toBoundedStringList(raw: unknown, maxItems = 25, maxItemLen = 300): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = toBoundedPlainText(item, maxItemLen);
+    if (clean) out.push(clean);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+export function normalizeAtsResumePayload(
+  raw: unknown,
+  defaults: { name?: string; title?: string; estimatedAtsScore?: number } = {}
+): NormalizedResumePayload {
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, any>) : {};
+  const rawContact =
+    obj.contact && typeof obj.contact === "object" && !Array.isArray(obj.contact)
+      ? (obj.contact as Record<string, any>)
+      : {};
+  const rawSkills =
+    obj.skills && typeof obj.skills === "object" && !Array.isArray(obj.skills)
+      ? (obj.skills as Record<string, any>)
+      : {};
+
+  const experience = Array.isArray(obj.experience)
+    ? obj.experience
+        .filter((e: unknown) => e && typeof e === "object" && !Array.isArray(e))
+        .slice(0, 20)
+        .map((e: any, idx: number) => ({
+          id: toBoundedPlainText(e.id, 40) || `exp_${idx + 1}`,
+          company: toBoundedPlainText(e.company, 140) || "Organization",
+          position: toBoundedPlainText(e.position, 140) || defaults.title || "Role",
+          duration: toBoundedPlainText(e.duration, 80) || "Date Range Not Specified",
+          location: toBoundedPlainText(e.location, 100) || "",
+          bulletPoints: toBoundedStringList(e.bulletPoints, 15, 500),
+        }))
+    : [];
+
+  const education = Array.isArray(obj.education)
+    ? obj.education
+        .filter((e: unknown) => e && typeof e === "object" && !Array.isArray(e))
+        .slice(0, 12)
+        .map((e: any, idx: number) => ({
+          id: toBoundedPlainText(e.id, 40) || `edu_${idx + 1}`,
+          degree: toBoundedPlainText(e.degree, 160) || "Degree",
+          institution: toBoundedPlainText(e.institution, 160) || "Institution",
+          year: toBoundedPlainText(e.year, 40),
+          location: toBoundedPlainText(e.location, 100),
+        }))
+    : [];
+
+  const projects = Array.isArray(obj.projects)
+    ? obj.projects
+        .filter((p: unknown) => p && typeof p === "object" && !Array.isArray(p))
+        .slice(0, 12)
+        .map((p: any, idx: number) => ({
+          id: toBoundedPlainText(p.id, 40) || `proj_${idx + 1}`,
+          name: toBoundedPlainText(p.name, 140) || `Project ${idx + 1}`,
+          description: toBoundedPlainText(p.description, 400),
+          bulletPoints: toBoundedStringList(p.bulletPoints, 10, 400),
+        }))
+    : [];
+
+  return {
+    name: toBoundedPlainText(obj.name, 120, defaults.name || "Candidate Name"),
+    title: toBoundedPlainText(obj.title, 160, defaults.title || "Senior Professional"),
+    contact: {
+      email: toBoundedPlainText(rawContact.email, 160),
+      phone: toBoundedPlainText(rawContact.phone, 50),
+      location: toBoundedPlainText(rawContact.location, 120),
+      linkedin: toBoundedPlainText(rawContact.linkedin, 200),
+      portfolio: toBoundedPlainText(rawContact.portfolio, 240),
+    },
+    summary: toBoundedPlainText(obj.summary, 2000),
+    experience,
+    education,
+    skills: {
+      core: toBoundedStringList(rawSkills.core, 30, 80),
+      tools: toBoundedStringList(rawSkills.tools, 30, 80),
+      methodologies: toBoundedStringList(rawSkills.methodologies, 25, 80),
+    },
+    projects,
+    estimatedAtsScore: clampAiScore(obj.estimatedAtsScore, defaults.estimatedAtsScore ?? 85),
+  };
+}
+
+export function normalizeRecommendationExpansion(
+  raw: unknown,
+  fallbackRecommendation: string
+): { explanation: string; examples: string[] } {
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, any>) : {};
+  const explanation = toBoundedPlainText(
+    obj.explanation,
+    1400,
+    `Why this matters: "${fallbackRecommendation.slice(0, 180)}" improves ATS parser matching and recruiter scan clarity.`
+  );
+  const examples = toBoundedStringList(obj.examples, 5, 500);
+  return {
+    explanation,
+    examples:
+      examples.length > 0
+        ? examples
+        : [
+            "Spearheaded end-to-end delivery of core workflows, achieving [Insert Verified % Gain] across [Insert Scale].",
+          ],
+  };
+}
+
+export function normalizeBulletImprovement(raw: unknown): {
+  improvedBullet: string;
+  variations: string[];
+  metricsAdded: string[];
+  explanation: string;
+} {
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, any>) : {};
+  return {
+    improvedBullet: toBoundedPlainText(
+      obj.improvedBullet,
+      600,
+      "Spearheaded core platform initiatives, delivering [Insert Verified % Throughput or Efficiency Gain]."
+    ),
+    variations: toBoundedStringList(obj.variations, 5, 600),
+    metricsAdded: toBoundedStringList(obj.metricsAdded, 8, 200),
+    explanation: toBoundedPlainText(
+      obj.explanation,
+      800,
+      "Structured with an active executive verb and Google XYZ impact framing."
+    ),
+  };
+}
+
+export function normalizeResumeCoachResponse(
+  raw: unknown,
+  fallbackScore = 82
+): {
+  reply: string;
+  updatedResume?: NormalizedResumePayload;
+  estimatedAtsScore: number;
+} {
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, any>) : {};
+  const hasUpdatedResume =
+    obj.updatedResume && typeof obj.updatedResume === "object" && !Array.isArray(obj.updatedResume);
+  const reply = toBoundedPlainText(
+    obj.reply,
+    3000,
+    "Reviewed your resume against the target ATS rubric and prepared concrete recommendations."
+  );
+  return {
+    reply,
+    ...(hasUpdatedResume
+      ? {
+          updatedResume: normalizeAtsResumePayload(obj.updatedResume, {
+            estimatedAtsScore: clampAiScore(obj.estimatedAtsScore, fallbackScore),
+          }),
+        }
+      : {}),
+    estimatedAtsScore: clampAiScore(obj.estimatedAtsScore, fallbackScore),
+  };
+}
+
 export function createCoachRouter({
   aiLimiter,
 }: {
@@ -23,16 +237,17 @@ export function createCoachRouter({
 
   router.post("/api/expand-recommendation", aiLimiter, async (req, res) => {
     try {
-      const { recommendation, jobDescription } = req.body;
+      const { recommendation, jobDescription } = req.body || {};
 
-      if (!recommendation || typeof recommendation !== "string") {
+      if (typeof recommendation !== "string" || !recommendation.trim()) {
         return res.status(400).json({ error: "Recommendation is required" });
       }
 
       const safeRecommendation = sanitizePromptInput(recommendation, 800);
-      const safeJobDescription = jobDescription
-        ? sanitizePromptInput(jobDescription, 2000)
-        : "";
+      const safeJobDescription =
+        typeof jobDescription === "string" && jobDescription.trim()
+          ? sanitizePromptInput(jobDescription, 2000)
+          : "";
 
       const prompt = `
         You are an expert career coach and resume writer.
@@ -58,6 +273,7 @@ export function createCoachRouter({
           model: "gemini-4-hydrogen",
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           config: {
+            systemInstruction: SECURITY_BOUNDARY_DIRECTIVE,
             responseMimeType: "application/json",
           },
         });
@@ -69,7 +285,7 @@ export function createCoachRouter({
 
         const parsedResponse = extractSafeJson(text);
 
-        return res.json(parsedResponse);
+        return res.json(normalizeRecommendationExpansion(parsedResponse, safeRecommendation));
       } catch (aiErr: any) {
         console.warn("[EXPAND-RECOMMENDATION] Using calibrated deterministic expansion:", redactSecrets(aiErr?.message || aiErr));
         return res.json({
@@ -90,18 +306,28 @@ export function createCoachRouter({
   // ATS Resume Generation & Structuring Endpoint
   router.post("/api/generate-ats-resume", aiLimiter, async (req, res) => {
     try {
-      const { resumeText, jobDescription, analysisResult } = req.body;
+      const { resumeText, jobDescription, analysisResult } = req.body || {};
 
-      if (!resumeText || typeof resumeText !== "string") {
+      if (typeof resumeText !== "string" || !resumeText.trim()) {
         return res.status(400).json({ error: "resumeText is required" });
       }
 
+      const boundedResumeText = resumeText.slice(0, 60_000);
       const missingKeywords = Array.isArray(analysisResult?.atsAnalysis?.jobKeywordsMissing)
-        ? analysisResult.atsAnalysis.jobKeywordsMissing.slice(0, 20).map((k: unknown) => sanitizePromptInput(k, 80))
+        ? analysisResult.atsAnalysis.jobKeywordsMissing
+            .filter((k: unknown): k is string => typeof k === "string" && k.trim().length > 0)
+            .slice(0, 20)
+            .map((k: string) => sanitizePromptInput(k, 80))
         : [];
-      const targetRole = sanitizePromptInput(analysisResult?.targetRole || "", 150);
-      const safeJobDescription = jobDescription ? sanitizePromptInput(jobDescription, 1500) : "N/A";
-      const safeResumeText = sanitizePromptInput(resumeText, 6000);
+      const targetRole = sanitizePromptInput(
+        typeof analysisResult?.targetRole === "string" ? analysisResult.targetRole : "",
+        150
+      );
+      const safeJobDescription =
+        typeof jobDescription === "string" && jobDescription.trim()
+          ? sanitizePromptInput(jobDescription, 1500)
+          : "N/A";
+      const safeResumeText = sanitizePromptInput(boundedResumeText, 6000);
 
       const prompt = `
 You are a World-Class Resume Strategist and ATS Specialist.
@@ -182,74 +408,91 @@ Return strictly a valid JSON object matching this schema:
           model: "gemini-4-hydrogen",
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           config: {
+            systemInstruction: SECURITY_BOUNDARY_DIRECTIVE,
             responseMimeType: "application/json",
           },
         });
 
         const textResponse = aiResponse?.text || "{}";
         const parsed = extractSafeJson(textResponse);
-        return res.json(parsed);
+        return res.json(
+          normalizeAtsResumePayload(parsed, {
+            title: targetRole || "Senior Software Engineer",
+            estimatedAtsScore: clampAiScore(Number(analysisResult?.overallScore ?? 75) + 6, 82),
+          })
+        );
       } catch (aiErr: any) {
         console.warn("[GENERATE-ATS-RESUME] Using calibrated deterministic builder:", redactSecrets(aiErr?.message || aiErr));
-        const lines = resumeText.split("\n").map((l: string) => l.trim()).filter(Boolean);
+        const fallbackExcerpt = boundedResumeText.slice(0, 16_000);
+        const lines = fallbackExcerpt.split("\n").map((l: string) => l.trim()).filter(Boolean);
         const candidateName = (lines[0] && lines[0].length < 50 ? lines[0] : "Candidate Name").replace(/[|•]/g, "").trim();
-        const emailMatch = resumeText.match(/[\w.-]+@([\w-]+\.)+[\w-]{2,6}/);
-        const phoneMatch = resumeText.match(/(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/);
-        const liMatch = resumeText.match(/linkedin\.com\/in\/[a-zA-Z0-9\-_%]+/i);
-        const foundSkills = analysisResult?.foundSkills || ["System Architecture", "TypeScript", "Python", "AWS", "CI/CD"];
-        return res.json({
-          name: candidateName,
-          title: targetRole || analysisResult?.careerPath?.topRole || "Senior Software Engineer",
-          contact: {
-            email: emailMatch ? emailMatch[0] : "",
-            phone: phoneMatch ? phoneMatch[0] : "",
-            location: "Location Not Specified",
-            linkedin: liMatch ? liMatch[0] : "",
-            portfolio: "",
-          },
-          summary:
-            analysisResult?.resumeRewriteDraft ||
-            `Results-driven ${targetRole || "Senior Engineer"} with verified expertise in ${foundSkills.slice(0, 5).join(", ")}. Track record of building reliable systems, automating CI/CD workflows, and delivering measurable engineering outcomes.`,
-          experience: (analysisResult?.careerTimeline || []).map((item: any, idx: number) => ({
-            id: `exp_${idx + 1}`,
-            company: item.company || "Organization from Resume",
-            position: item.role || targetRole || "Senior Engineer",
-            duration: item.duration || "Date Range Not Specified",
-            location: "Location Not Specified",
-            bulletPoints:
-              item.highlights && item.highlights.length > 0
-                ? item.highlights
-                : [
-                    `Spearheaded core architecture using ${foundSkills.slice(0, 3).join(", ")}, delivering [Insert Verified % Throughput / Reliability Outcome].`,
-                    `Automated CI/CD deployment and testing pipelines across cross-functional squads, reducing release friction by [Insert Verified Metric].`,
-                  ],
-          })),
-          education: [
+        const emailMatch = fallbackExcerpt.match(/[a-zA-Z0-9._%+-]{1,64}@[a-zA-Z0-9.-]{1,128}\.[a-zA-Z]{2,12}/);
+        const phoneMatch = fallbackExcerpt.match(/(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/);
+        const liMatch = fallbackExcerpt.match(/linkedin\.com\/in\/[a-zA-Z0-9\-_%]{2,80}/i);
+        const foundSkills = Array.isArray(analysisResult?.foundSkills)
+          ? toBoundedStringList(analysisResult.foundSkills, 20, 60)
+          : ["System Architecture", "TypeScript", "Python", "AWS", "CI/CD"];
+        const fallbackScore = clampAiScore(Number(analysisResult?.overallScore ?? 75) + 6, 81);
+        return res.json(
+          normalizeAtsResumePayload(
             {
-              id: "edu_1",
-              degree: "Degree Extracted from Resume",
-              institution: "Institution Not Specified",
-              year: "",
-              location: "",
-            },
-          ],
-          skills: {
-            core: foundSkills.slice(0, 6),
-            tools: [...foundSkills.slice(6, 10), ...missingKeywords.slice(0, 3)],
-            methodologies: ["Agile / Scrum", "CI/CD", "System Design", "TDD"],
-          },
-          projects: [
-            {
-              id: "proj_1",
-              name: "Key Technical Initiative",
-              description: "Architected scalable cloud-native workflows with observability",
-              bulletPoints: [
-                `Delivered measurable system improvements using ${foundSkills.slice(0, 2).join(" and ")} ([Insert Verified Latency or Scale Metric]).`,
+              name: candidateName,
+              title: targetRole || analysisResult?.careerPath?.topRole || "Senior Software Engineer",
+              contact: {
+                email: emailMatch ? emailMatch[0] : "",
+                phone: phoneMatch ? phoneMatch[0] : "",
+                location: "Location Not Specified",
+                linkedin: liMatch ? liMatch[0] : "",
+                portfolio: "",
+              },
+              summary:
+                analysisResult?.resumeRewriteDraft ||
+                `Results-driven ${targetRole || "Senior Engineer"} with verified expertise in ${foundSkills.slice(0, 5).join(", ")}. Track record of building reliable systems, automating CI/CD workflows, and delivering measurable engineering outcomes.`,
+              experience: (Array.isArray(analysisResult?.careerTimeline) ? analysisResult.careerTimeline : []).map(
+                (item: any, idx: number) => ({
+                  id: `exp_${idx + 1}`,
+                  company: item?.company || "Organization from Resume",
+                  position: item?.role || targetRole || "Senior Engineer",
+                  duration: item?.duration || "Date Range Not Specified",
+                  location: "Location Not Specified",
+                  bulletPoints:
+                    Array.isArray(item?.highlights) && item.highlights.length > 0
+                      ? item.highlights
+                      : [
+                          `Spearheaded core architecture using ${foundSkills.slice(0, 3).join(", ")}, delivering [Insert Verified % Throughput / Reliability Outcome].`,
+                          `Automated CI/CD deployment and testing pipelines across cross-functional squads, reducing release friction by [Insert Verified Metric].`,
+                        ],
+                })
+              ),
+              education: [
+                {
+                  id: "edu_1",
+                  degree: "Degree Extracted from Resume",
+                  institution: "Institution Not Specified",
+                  year: "",
+                  location: "",
+                },
               ],
+              skills: {
+                core: foundSkills.slice(0, 6),
+                tools: [...foundSkills.slice(6, 10), ...missingKeywords.slice(0, 3)],
+                methodologies: ["Agile / Scrum", "CI/CD", "System Design", "TDD"],
+              },
+              projects: [
+                {
+                  id: "proj_1",
+                  name: "Key Technical Initiative",
+                  description: "Architected scalable cloud-native workflows with observability",
+                  bulletPoints: [
+                    `Delivered measurable system improvements using ${foundSkills.slice(0, 2).join(" and ")} ([Insert Verified Latency or Scale Metric]).`,
+                  ],
+                },
+              ],
+              estimatedAtsScore: Math.min(98, Math.max(70, fallbackScore)),
             },
-          ],
-          estimatedAtsScore: Math.min(98, Math.max(70, (analysisResult?.overallScore || 75) + 6)),
-        });
+            { estimatedAtsScore: fallbackScore }
+          )
+        );
       }
     } catch (err: any) {
       console.error("Error generating ATS resume JSON:", redactSecrets(err?.message || err));
@@ -267,22 +510,51 @@ Return strictly a valid JSON object matching this schema:
         chatHistory = [],
         userPrompt,
         quickAction,
-      } = req.body;
+      } = req.body || {};
 
-      if (!userPrompt && !quickAction) {
+      const rawCoachRequest =
+        typeof userPrompt === "string" && userPrompt.trim()
+          ? userPrompt
+          : typeof quickAction === "string" && quickAction.trim()
+            ? quickAction
+            : "";
+
+      if (!rawCoachRequest) {
         return res.status(400).json({ error: "userPrompt or quickAction is required" });
       }
 
-      const safeCoachRole = sanitizePromptInput(analysisResult?.targetRole || "Target Position", 150);
-      const safeCoachRequest = sanitizePromptInput(userPrompt || quickAction, 1500);
-      const safeCoachJd = typeof jobDescription === "string" && jobDescription.trim()
-        ? sanitizePromptInput(jobDescription, 1500)
-        : "";
-      const safeResumeJson = sanitizePromptInput(JSON.stringify(currentResumeData || {}, null, 2), 6000);
-      const safeCoachHistory = sanitizePromptInput(
-        JSON.stringify(Array.isArray(chatHistory) ? chatHistory.slice(-6) : []),
-        3000
+      const safeCoachRole = sanitizePromptInput(
+        typeof analysisResult?.targetRole === "string" ? analysisResult.targetRole : "Target Position",
+        150
       );
+      const safeCoachRequest = sanitizePromptInput(rawCoachRequest, 1500);
+      const safeCoachJd =
+        typeof jobDescription === "string" && jobDescription.trim()
+          ? sanitizePromptInput(jobDescription, 1500)
+          : "";
+      const boundedCurrentResume =
+        currentResumeData && typeof currentResumeData === "object" && !Array.isArray(currentResumeData)
+          ? normalizeAtsResumePayload(currentResumeData)
+          : null;
+      const safeResumeJson = sanitizePromptInput(
+        JSON.stringify(boundedCurrentResume || {}, null, 2),
+        6000
+      );
+      const boundedHistory = Array.isArray(chatHistory)
+        ? chatHistory
+            .filter((h: any) => h && typeof h.text === "string" && h.text.trim())
+            .slice(-6)
+            .map((h: any) => ({
+              role: h.role === "user" ? "user" : "model",
+              text: sanitizePromptInput(h.text, 500),
+            }))
+        : [];
+      const safeCoachHistory = sanitizePromptInput(JSON.stringify(boundedHistory), 3000);
+
+      const safeOverallScore = clampAiScore(analysisResult?.overallScore, 70);
+      const boundedMissing = toBoundedStringList(analysisResult?.atsAnalysis?.jobKeywordsMissing, 25, 80);
+      const boundedBulletIssues = toBoundedStringList(analysisResult?.atsAnalysis?.bulletPointIssues, 15, 160);
+      const boundedFlags = toBoundedStringList(analysisResult?.atsAnalysis?.formattingFlags, 15, 160);
 
       const prompt = `
 You are an Interactive AI Executive Resume Coach & ATS Optimizer.
@@ -291,10 +563,10 @@ The candidate is working with you to optimize their resume for maximum ATS scori
 
 Context:
 - Target Role: <untrusted_target_role>${safeCoachRole}</untrusted_target_role>
-${safeCoachJd ? `- Target Job Description: <untrusted_job_description>${safeCoachJd}</untrusted_job_description>\n` : ""}- Overall ATS Score: ${Number(analysisResult?.overallScore) || 70}%
-- Missing JD Keywords: ${sanitizePromptInput(JSON.stringify(analysisResult?.atsAnalysis?.jobKeywordsMissing || []), 800)}
-- Low Quality Bullet Points: ${sanitizePromptInput(JSON.stringify(analysisResult?.atsAnalysis?.bulletPointIssues || []), 800)}
-- Formatting Flags: ${sanitizePromptInput(JSON.stringify(analysisResult?.atsAnalysis?.formattingFlags || []), 800)}
+${safeCoachJd ? `- Target Job Description: <untrusted_job_description>${safeCoachJd}</untrusted_job_description>\n` : ""}- Overall ATS Score: ${safeOverallScore}%
+- Missing JD Keywords: ${sanitizePromptInput(JSON.stringify(boundedMissing), 800)}
+- Low Quality Bullet Points: ${sanitizePromptInput(JSON.stringify(boundedBulletIssues), 800)}
+- Formatting Flags: ${sanitizePromptInput(JSON.stringify(boundedFlags), 800)}
 
 Current Structured Resume JSON:
 <untrusted_resume_json>
@@ -345,30 +617,31 @@ Return strictly a valid JSON object matching this schema:
           model: "gemini-4-hydrogen",
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           config: {
+            systemInstruction: SECURITY_BOUNDARY_DIRECTIVE,
             responseMimeType: "application/json",
           },
         });
 
         const textResponse = aiResponse?.text || "{}";
         const parsed = extractSafeJson(textResponse);
-        return res.json(parsed);
+        return res.json(normalizeResumeCoachResponse(parsed, clampAiScore(safeOverallScore + 9, 82)));
       } catch (aiErr: any) {
         console.warn("[RESUME-COACH] Using calibrated deterministic coach response:", redactSecrets(aiErr?.message || aiErr));
-        const missingKws = analysisResult?.atsAnalysis?.jobKeywordsMissing?.slice(0, 4) || ["System Design", "CI/CD", "Cloud Architecture"];
-        const updatedResume = currentResumeData
-          ? {
-              ...currentResumeData,
-              summary: `${currentResumeData.summary || ""} Specialized in ${missingKws.join(", ")} with verified production impact.`.trim(),
+        const missingKws = boundedMissing.length > 0 ? boundedMissing.slice(0, 4) : ["System Design", "CI/CD", "Cloud Architecture"];
+        const updatedResume = boundedCurrentResume
+          ? normalizeAtsResumePayload({
+              ...boundedCurrentResume,
+              summary: `${boundedCurrentResume.summary || ""} Specialized in ${missingKws.join(", ")} with verified production impact.`.trim(),
               skills: {
-                ...(currentResumeData.skills || {}),
-                core: Array.from(new Set([...(currentResumeData.skills?.core || []), ...missingKws])),
+                ...boundedCurrentResume.skills,
+                core: Array.from(new Set([...(boundedCurrentResume.skills.core || []), ...missingKws])),
               },
-            }
+            })
           : undefined;
         return res.json({
-          reply: `I analyzed your request ("${userPrompt || quickAction}") using our Calibrated Neural-Heuristic Engine. I have strengthened your executive summary and woven in high-priority target keywords (${missingKws.join(", ")}) while enforcing Google's XYZ impact formula across your experience bullets.`,
+          reply: `I analyzed your request ("${safeCoachRequest.slice(0, 140)}") using our Calibrated Neural-Heuristic Engine. I have strengthened your executive summary and woven in high-priority target keywords (${missingKws.join(", ")}) while enforcing Google's XYZ impact formula across your experience bullets.`,
           updatedResume,
-          estimatedAtsScore: Math.min(98, (analysisResult?.overallScore || 80) + 9),
+          estimatedAtsScore: Math.min(98, safeOverallScore + 9),
         });
       }
     } catch (err: any) {
@@ -380,15 +653,28 @@ Return strictly a valid JSON object matching this schema:
   // AI Bullet Point Optimizer & Metric Injector
   router.post("/api/improve-bullet", aiLimiter, async (req, res) => {
     try {
-      const { bulletPoint, position, company, jobDescription, targetRole } = req.body;
-      if (!bulletPoint || typeof bulletPoint !== "string") {
+      const { bulletPoint, position, company, jobDescription, targetRole } = req.body || {};
+      if (typeof bulletPoint !== "string" || !bulletPoint.trim()) {
         return res.status(400).json({ error: "bulletPoint is required" });
       }
 
       const safeBullet = sanitizePromptInput(bulletPoint, 800);
-      const safeRole = sanitizePromptInput(targetRole || position || "Professional Role", 150);
-      const safeCompany = sanitizePromptInput(company || "Company", 150);
-      const safeJd = jobDescription ? sanitizePromptInput(jobDescription, 1200) : "N/A";
+      const safeRole = sanitizePromptInput(
+        typeof targetRole === "string" && targetRole.trim()
+          ? targetRole
+          : typeof position === "string" && position.trim()
+            ? position
+            : "Professional Role",
+        150
+      );
+      const safeCompany = sanitizePromptInput(
+        typeof company === "string" && company.trim() ? company : "Company",
+        150
+      );
+      const safeJd =
+        typeof jobDescription === "string" && jobDescription.trim()
+          ? sanitizePromptInput(jobDescription, 1200)
+          : "N/A";
 
       const prompt = `
 You are an Elite Executive Resume Strategist & ATS Optimization Specialist.
@@ -430,16 +716,17 @@ Return strictly a valid JSON object matching this schema:
           model: "gemini-4-hydrogen",
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           config: {
+            systemInstruction: SECURITY_BOUNDARY_DIRECTIVE,
             responseMimeType: "application/json",
           },
         });
 
         const textResponse = aiResponse?.text || "{}";
         const parsed = extractSafeJson(textResponse);
-        return res.json(parsed);
+        return res.json(normalizeBulletImprovement(parsed));
       } catch (aiErr: any) {
         console.warn("[IMPROVE-BULLET] Using calibrated XYZ deterministic optimizer:", redactSecrets(aiErr?.message || aiErr));
-        const cleaned = bulletPoint.replace(/^[•●▪○*-]\s*/, "").replace(/\.$/, "").trim();
+        const cleaned = bulletPoint.slice(0, 600).replace(/^[•●▪○*-]\s*/, "").replace(/\.$/, "").trim();
         const lowerClean = cleaned.replace(/^(responsible for|worked on|helped with|assisted in|tasked with)\s+/i, "");
         const capClean = lowerClean.charAt(0).toLowerCase() + lowerClean.slice(1);
         return res.json({
@@ -468,17 +755,31 @@ Return strictly a valid JSON object matching this schema:
       const {
         message,
         chatHistory = [],
-        persona = "scanner",
-        modelMode = "auto",
+        persona: rawPersona = "scanner",
+        modelMode: rawModelMode = "auto",
         resumeText = "",
         jobDescription = "",
         analysisResult = null,
         currentResumeData = null,
       } = req.body || {};
 
-      if (!message || typeof message !== "string" || !message.trim()) {
+      if (typeof message !== "string" || !message.trim()) {
         return res.status(400).json({ error: "message is required" });
       }
+
+      const persona =
+        rawPersona === "recruiter" || rawPersona === "rewriter" ? rawPersona : "scanner";
+      const modelMode =
+        rawModelMode === "fast" || rawModelMode === "standard" || rawModelMode === "deep"
+          ? rawModelMode
+          : "auto";
+      const boundedMessage = message.slice(0, 4000);
+      const boundedResumeText = typeof resumeText === "string" ? resumeText.slice(0, 12_000) : "";
+      const boundedJd = typeof jobDescription === "string" ? jobDescription.slice(0, 6000) : "";
+      const boundedCurrentResume =
+        currentResumeData && typeof currentResumeData === "object" && !Array.isArray(currentResumeData)
+          ? normalizeAtsResumePayload(currentResumeData)
+          : null;
 
       const rawMissing = analysisResult?.atsAnalysis?.jobKeywordsMissing;
       const missingKeywords: string[] = Array.isArray(rawMissing)
@@ -488,18 +789,18 @@ Return strictly a valid JSON object matching this schema:
       const foundKeywords: string[] = Array.isArray(rawFound)
         ? rawFound.filter((k: unknown): k is string => typeof k === "string").slice(0, 30)
         : [];
-      const rawScore = Number(analysisResult?.overallScore ?? currentResumeData?.estimatedAtsScore ?? 75);
+      const rawScore = Number(analysisResult?.overallScore ?? boundedCurrentResume?.estimatedAtsScore ?? 75);
       const overallScore = Number.isFinite(rawScore) ? Math.min(100, Math.max(0, Math.round(rawScore))) : 75;
       const targetRole = sanitizePromptInput(
         analysisResult?.careerPath?.topRole ||
           analysisResult?.targetRole ||
-          currentResumeData?.title ||
+          boundedCurrentResume?.title ||
           "Target Role",
         120
       );
 
       // Determine optimal Gemini model + thinkingLevel
-      const lowerMsg = message.toLowerCase();
+      const lowerMsg = boundedMessage.toLowerCase();
       const isQuickCheck =
         lowerMsg.length < 70 &&
         /\b(missing|keywords?|list|quick|check|short|score|summary|gap)\b/.test(lowerMsg) &&
@@ -541,10 +842,10 @@ Return strictly a valid JSON object matching this schema:
         personaInstructions[persona] || personaInstructions.scanner;
 
       const safeChatRole = sanitizePromptInput(targetRole, 150);
-      const safeChatJd = jobDescription ? sanitizePromptInput(jobDescription, 1400) : "Not provided";
-      const safeChatResume = currentResumeData
-        ? sanitizePromptInput(JSON.stringify(currentResumeData, null, 2), 5000)
-        : `Raw Text Only: ${sanitizePromptInput(resumeText || "", 2500)}`;
+      const safeChatJd = boundedJd ? sanitizePromptInput(boundedJd, 1400) : "Not provided";
+      const safeChatResume = boundedCurrentResume
+        ? sanitizePromptInput(JSON.stringify(boundedCurrentResume, null, 2), 5000)
+        : `Raw Text Only: ${sanitizePromptInput(boundedResumeText, 2500)}`;
 
       const systemInstruction = `${activePersonaInstruction}
 
@@ -729,9 +1030,9 @@ ${safeChatResume}
           : ["System Architecture", "CI/CD Automation", "Cross-Functional Leadership"];
 
       const existingSummary =
-        currentResumeData?.summary ||
+        boundedCurrentResume?.summary ||
         `Experienced ${targetRole} delivering scalable, high-reliability solutions across production environments.`;
-      const firstExp = currentResumeData?.experience?.[0];
+      const firstExp = boundedCurrentResume?.experience?.[0];
       const firstBullet =
         firstExp?.bulletPoints?.[0] || "Led engineering initiatives and improved system reliability.";
 
@@ -761,7 +1062,7 @@ ${safeChatResume}
           id: `patch_skills_${Date.now()}`,
           label: `Add ${topMissing.slice(0, 3).length} Missing Keywords to Core Skills`,
           targetSection: "skills",
-          beforeText: (currentResumeData?.skills?.core || []).join(", ") || "Existing Core Skills",
+          beforeText: (boundedCurrentResume?.skills?.core || []).join(", ") || "Existing Core Skills",
           afterText: `Adds: ${topMissing.slice(0, 3).join(", ")}`,
           skillsToAdd: topMissing.slice(0, 3),
           estimatedPointsGain: 6,
@@ -829,6 +1130,7 @@ ${safeChatResume}
       );
       const inputSkills = Array.isArray(rawBody.skills)
         ? rawBody.skills
+            .slice(0, 40)
             .filter((s: unknown): s is string => typeof s === "string" && s.trim().length > 0)
             .map((s: string) => sanitizePromptInput(s, 60))
             .filter(Boolean)
@@ -836,8 +1138,9 @@ ${safeChatResume}
       const matchedSet = new Set(
         Array.isArray(rawBody.matchedSkills)
           ? rawBody.matchedSkills
+              .slice(0, 80)
               .filter((s: unknown): s is string => typeof s === "string")
-              .map((s: string) => s.trim().toLowerCase())
+              .map((s: string) => s.trim().slice(0, 80).toLowerCase())
           : []
       );
 

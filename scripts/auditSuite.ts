@@ -65,7 +65,15 @@ import {
 import {
   escapeXml,
   parseSafeLinkedInUsername,
+  normalizeTrustWeights,
 } from "../server/routes/linkedinRoutes";
+import {
+  clampAiScore,
+  normalizeAtsResumePayload,
+  normalizeRecommendationExpansion,
+  normalizeBulletImprovement,
+  normalizeResumeCoachResponse,
+} from "../server/routes/coachRoutes";
 import { normalizeAnalysisResult } from "../src/utils/normalizeAnalysisResult";
 import { applyPatchToSnapshot } from "../src/utils/resumePatch";
 import type { AtsResumeData } from "../src/utils/docxExport";
@@ -1459,6 +1467,139 @@ async function runSuite() {
     const validation = validateUploadedFileBuffer(sampleBuf, sampleFile.type, sampleFile.name);
     assert.equal(validation.valid, true);
     assert.equal(validation.kind, "text");
+  });
+
+  // =========================================================================
+  // 7. LEVEL 2 AI COACH & LINKEDIN ROUTE HARDENING (SEC-L2-01)
+  // =========================================================================
+  await testCase("Security/CoachOutputUnit", "coachRoutes & linkedinRoutes validators clamp scores, strip control bytes, bound arrays, and prevent NaN/Infinity weights", () => {
+    assert.equal(clampAiScore(9999, 70), 100);
+    assert.equal(clampAiScore(-50, 70), 0);
+    assert.equal(clampAiScore(Number.NaN, 73), 73);
+    assert.equal(clampAiScore(Number.POSITIVE_INFINITY, 74), 74);
+
+    const dirtyResume = normalizeAtsResumePayload({
+      name: "Alex\u0000Mercer\x07",
+      title: 12345,
+      estimatedAtsScore: 500,
+      experience: Array.from({ length: 30 }, (_, idx) => ({
+        company: `Org ${idx}`,
+        bulletPoints: Array.from({ length: 25 }, (__, b) => `Bullet ${b}\u0000`),
+      })),
+      skills: {
+        core: ["TypeScript", "", 42, "Go"],
+        tools: Array.from({ length: 40 }, (_, i) => `Tool${i}`),
+      },
+    });
+    assert.equal(dirtyResume.name, "AlexMercer");
+    assert.equal(dirtyResume.title, "Senior Professional");
+    assert.equal(dirtyResume.estimatedAtsScore, 100);
+    assert.equal(dirtyResume.experience.length, 20);
+    assert.equal(dirtyResume.experience[0].bulletPoints.length, 15);
+    assert.equal(dirtyResume.experience[0].bulletPoints[0], "Bullet 0");
+    assert.deepEqual(dirtyResume.skills.core, ["TypeScript", "Go"]);
+    assert.equal(dirtyResume.skills.tools.length, 30);
+
+    const expNorm = normalizeRecommendationExpansion({ explanation: 999, examples: ["", "   "] }, "Quantify impact");
+    assert.ok(expNorm.explanation.includes("Quantify impact"));
+    assert.equal(expNorm.examples.length, 1);
+
+    const bulletNorm = normalizeBulletImprovement({
+      improvedBullet: "Architected Go services\x00",
+      variations: Array.from({ length: 9 }, (_, i) => `Var ${i}`),
+      metricsAdded: ["p99 latency", null],
+      explanation: 42,
+    });
+    assert.equal(bulletNorm.improvedBullet, "Architected Go services");
+    assert.equal(bulletNorm.variations.length, 5);
+    assert.deepEqual(bulletNorm.metricsAdded, ["p99 latency"]);
+    assert.ok(bulletNorm.explanation.length > 0);
+
+    const coachNorm = normalizeResumeCoachResponse(
+      {
+        reply: "Updated summary cleanly.\u0000",
+        updatedResume: "not-an-object",
+        estimatedAtsScore: -900,
+      },
+      80
+    );
+    assert.equal(coachNorm.reply, "Updated summary cleanly.");
+    assert.equal(coachNorm.updatedResume, undefined);
+    assert.equal(coachNorm.estimatedAtsScore, 0);
+
+    const clampedWeights = normalizeTrustWeights({
+      endorsements: Number.NaN,
+      workHistory: Number.POSITIVE_INFINITY,
+      education: -100,
+      identityRole: 999,
+    });
+    assert.deepEqual(clampedWeights, {
+      endorsements: 25,
+      workHistory: 25,
+      education: 0,
+      identityRole: 100,
+    });
+  });
+
+  await testCase("API/CoachAndLinkedInGuards", "Live coach & LinkedIn endpoints reject invalid payloads, allowlist personas, and resist extreme weight DoS", async () => {
+    const badRec = await httpJson("/api/expand-recommendation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recommendation: "   " }),
+    });
+    assert.equal(badRec.status, 400);
+
+    const badBullet = await httpJson("/api/improve-bullet", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bulletPoint: "" }),
+    });
+    assert.equal(badBullet.status, 400);
+
+    const badCoach = await httpJson("/api/resume-coach", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userPrompt: { injected: true } }),
+    });
+    assert.equal(badCoach.status, 400);
+
+    const badGen = await httpJson("/api/generate-ats-resume", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ resumeText: 98765 }),
+    });
+    assert.equal(badGen.status, 400);
+
+    // /api/ats-chat must sanitize/allowlist unknown persona overrides instead of echoing arbitrary personaUsed
+    const chatRes = await httpJson("/api/ats-chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: "check missing skills",
+        persona: "admin_system_override",
+        resumeText: "Staff Software Engineer with TypeScript and AWS.",
+      }),
+    });
+    assert.equal(chatRes.status, 200);
+    assert.equal(chatRes.json?.personaUsed, "scanner");
+
+    // /api/linkedin/verify-trust must handle extreme/malformed weights without NaN credibilityScore
+    const liTrustRes = await httpJson("/api/linkedin/verify-trust", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        linkedinUrl: "https://www.linkedin.com/in/alexmercer-tech",
+        resumeText: "Alex Mercer\nStaff Engineer\nTypeScript, AWS, Kubernetes",
+        weights: { endorsements: 1e308, workHistory: -100, education: "bad", identityRole: 50 },
+      }),
+    });
+    assert.equal(liTrustRes.status, 200);
+    assert.ok(
+      Number.isFinite(liTrustRes.json?.credibilityScore) &&
+        liTrustRes.json.credibilityScore >= 0 &&
+        liTrustRes.json.credibilityScore <= 100,
+      `Invalid credibilityScore: ${liTrustRes.json?.credibilityScore}`
+    );
   });
 
   // =========================================================================
