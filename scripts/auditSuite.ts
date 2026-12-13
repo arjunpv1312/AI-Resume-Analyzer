@@ -75,6 +75,8 @@ import {
   normalizeRecommendationExpansion,
   normalizeBulletImprovement,
   normalizeResumeCoachResponse,
+  normalizeAtsChatAiResponse,
+  normalizeYoYGrowthItems,
 } from "../server/routes/coachRoutes";
 import { normalizeAnalysisResult } from "../src/utils/normalizeAnalysisResult";
 import { applyPatchToSnapshot } from "../src/utils/resumePatch";
@@ -1541,6 +1543,45 @@ async function runSuite() {
       education: 0,
       identityRole: 100,
     });
+
+    const chatNorm = normalizeAtsChatAiResponse({
+      parsed: {
+        reply: "Inject missing Terraform signal.\u0000",
+        shortMissingPoints: [{ id: "g1", title: "Missing Terraform\x07", whyItMatters: "Needed", severity: "invalid" }],
+        patches: [
+          {
+            targetSection: "unknown_section",
+            expIndex: 999,
+            bulletIndex: -5,
+            beforeText: "Old\x00",
+            afterText: "New\x07",
+            estimatedPointsGain: 999,
+          },
+        ],
+      },
+      modelUsed: "gemini-4-hydrogen",
+      persona: "recruiter",
+    });
+    assert.equal(chatNorm.reply, "Inject missing Terraform signal.");
+    assert.equal(chatNorm.shortMissingPoints[0].severity, "recommended");
+    assert.equal(chatNorm.patches[0].targetSection, "summary");
+    assert.equal(chatNorm.patches[0].expIndex, 20);
+    assert.equal(chatNorm.patches[0].bulletIndex, 0);
+    assert.equal(chatNorm.patches[0].estimatedPointsGain, 25);
+
+    const yoyNorm = normalizeYoYGrowthItems(
+      ["TypeScript", "COBOL"],
+      [
+        { skill: "typescript", yoyGrowthPct: 900, trendDirection: "invalid", demandSignal: "High demand" },
+        { skill: "COBOL", yoyGrowthPct: -500, trendDirection: "declining" },
+      ],
+      new Set(["typescript"])
+    );
+    assert.equal(yoyNorm[0].yoyGrowthPct, 400);
+    assert.equal(yoyNorm[0].trendDirection, "surging");
+    assert.equal(yoyNorm[0].inResume, true);
+    assert.equal(yoyNorm[1].yoyGrowthPct, -90);
+    assert.equal(yoyNorm[1].inResume, false);
   });
 
   await testCase("API/CoachAndLinkedInGuards", "Live coach & LinkedIn endpoints reject invalid payloads, allowlist personas, and resist extreme weight DoS", async () => {
