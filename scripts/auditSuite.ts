@@ -1696,6 +1696,22 @@ async function runSuite() {
     assert.equal(trendRes.json?.error, "API endpoint not found.");
   });
 
+  await testCase("Security/DependencyHygiene", "package.json has zero duplicate dep/devDep entries and excludes removed unused packages", () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf-8"));
+    assert.equal(pkg.private, true);
+    const deps = new Set(Object.keys(pkg.dependencies || {}));
+    const devDeps = new Set(Object.keys(pkg.devDependencies || {}));
+    for (const name of deps) {
+      assert.ok(!devDeps.has(name), `Duplicate dependency declared in both dependencies and devDependencies: ${name}`);
+    }
+    for (const removed of ["express-rate-limit", "motion", "autoprefixer"]) {
+      assert.ok(!deps.has(removed) && !devDeps.has(removed), `Removed unused dependency reappeared: ${removed}`);
+    }
+    for (const scriptName of ["dev", "build", "start", "lint", "test:audit"]) {
+      assert.ok(typeof pkg.scripts?.[scriptName] === "string" && pkg.scripts[scriptName].length > 0, `Missing script ${scriptName}`);
+    }
+  });
+
   // =========================================================================
   // REPORT
   // =========================================================================
