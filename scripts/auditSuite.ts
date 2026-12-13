@@ -1602,6 +1602,51 @@ async function runSuite() {
     );
   });
 
+  await testCase("API/CorrelationAndBounds", "Server emits safe X-Request-Id correlation headers and bounds oversized resume text in /api/generate-analysis", async () => {
+    const defaultHealth = await httpJson("/api/health");
+    assert.equal(defaultHealth.status, 200);
+    const defaultReqId = defaultHealth.headers.get("x-request-id") || "";
+    assert.ok(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(defaultReqId),
+      `Expected UUID X-Request-Id, got: ${defaultReqId}`
+    );
+
+    const cleanEcho = await httpJson("/api/health", {
+      headers: { "X-Request-Id": "trace-audit-2026_01" },
+    });
+    assert.equal(cleanEcho.headers.get("x-request-id"), "trace-audit-2026_01");
+
+    const unsafeHeader = await httpJson("/api/health", {
+      headers: { "X-Request-Id": "bad/<script>alert(1)</script>" },
+    });
+    const sanitizedEcho = unsafeHeader.headers.get("x-request-id") || "";
+    assert.ok(
+      sanitizedEcho !== "bad/<script>alert(1)</script>" &&
+        /^[0-9a-f-]{36}$/i.test(sanitizedEcho),
+      `Unsafe X-Request-Id must be replaced by fresh UUID, got: ${sanitizedEcho}`
+    );
+
+    const oversizedText =
+      "Alex Mercer\nSUMMARY\nStaff Engineer\nEXPERIENCE\n• Engineered AWS and Kubernetes services cutting p99 latency 40%.\nSKILLS\nTypeScript, AWS, Kubernetes\nEDUCATION\nB.S.\n" +
+      "backend architecture microservices ".repeat(6000);
+    assert.ok(oversizedText.length > 150_000);
+
+    const genOversized = await httpJson("/api/generate-analysis", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: oversizedText,
+        atsMetadata: { fileName: "resume\u0000\u0007.pdf" },
+      }),
+    });
+    assert.equal(genOversized.status, 200);
+    assert.ok(Number.isFinite(genOversized.json?.overallScore));
+    assert.ok(
+      !String(genOversized.json?.atsMetadata?.fileName || "").includes("\u0000"),
+      "Control bytes must be stripped from atsMetadata.fileName"
+    );
+  });
+
   // =========================================================================
   // REPORT
   // =========================================================================

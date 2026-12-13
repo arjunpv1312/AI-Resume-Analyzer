@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import express from "express";
 import dotenv from "dotenv";
 
@@ -122,12 +123,22 @@ async function startServer() {
       });
     });
 
-    // Anonymized API Request Logger (strips query strings & CRLF bytes to avoid token/PII leakage)
-    app.use((req, res, next) => {
+    // Correlation ID & Anonymized API Request Logger (strips query strings & CRLF bytes to avoid token/PII leakage)
+    app.use((req: any, res, next) => {
       const timestamp = new Date().toISOString();
+      const incomingId =
+        typeof req.headers["x-request-id"] === "string"
+          ? req.headers["x-request-id"].trim()
+          : "";
+      const requestId = /^[a-zA-Z0-9._-]{8,64}$/.test(incomingId)
+        ? incomingId
+        : crypto.randomUUID();
+      req.requestId = requestId;
+      res.setHeader("X-Request-Id", requestId);
+
       const safePath = sanitizeRequestLogPath(req.originalUrl || req.url);
       if (safePath.startsWith("/api")) {
-        console.log(`[REQUEST] ${timestamp} - ${req.method} ${safePath}`);
+        console.log(`[REQUEST] ${timestamp} [${requestId}] - ${req.method} ${safePath}`);
       }
       res.set("X-Server-Timestamp", timestamp);
       next();
@@ -173,7 +184,8 @@ async function startServer() {
     app.use(createCoachRouter({ aiLimiter }));
 
     // Global Error Handler (never expose raw error messages/stacks to client)
-    app.use((err: any, _req: any, res: any, _next: any) => {
+    app.use((err: any, req: any, res: any, _next: any) => {
+      const reqTag = typeof req?.requestId === "string" ? `[${req.requestId}] ` : "";
       if (err?.type === "entity.too.large" || err?.status === 413) {
         return res.status(413).json({
           error: "Request payload exceeds the maximum allowed size (2MB).",
@@ -184,7 +196,7 @@ async function startServer() {
           error: "Malformed request payload.",
         });
       }
-      console.error("Unhandled internal error:", redactSecrets(err?.message || err));
+      console.error(`${reqTag}Unhandled internal error:`, redactSecrets(err?.message || err));
       return res.status(500).json({
         error: "An unexpected internal error occurred.",
       });
@@ -196,12 +208,13 @@ async function startServer() {
     });
 
     // Vite middleware for development
+    let viteServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
     if (process.env.NODE_ENV !== "production") {
-      const vite = await createViteServer({
+      viteServer = await createViteServer({
         server: { middlewareMode: true },
         appType: "spa",
       });
-      app.use(vite.middlewares);
+      app.use(viteServer.middlewares);
     } else {
       const distPath = path.join(process.cwd(), "dist");
       app.use(express.static(distPath));
@@ -210,9 +223,37 @@ async function startServer() {
       });
     }
 
-    app.listen(PORT, "0.0.0.0", () => {
+    const httpServer = app.listen(PORT, "0.0.0.0", () => {
       console.log(`[OK] Server listening on http://0.0.0.0:${PORT}`);
     });
+
+    let isShuttingDown = false;
+    const shutdown = (signal: NodeJS.Signals) => {
+      if (isShuttingDown) return;
+      isShuttingDown = true;
+      console.log(`[SHUTDOWN] Received ${signal}. Closing HTTP server gracefully...`);
+      const forceExitTimer = setTimeout(() => {
+        console.warn("[SHUTDOWN] Forced exit after graceful timeout.");
+        process.exit(1);
+      }, 8000);
+      forceExitTimer.unref();
+
+      httpServer.close(async () => {
+        try {
+          if (viteServer) {
+            await viteServer.close();
+          }
+        } catch (viteErr: any) {
+          console.warn("[SHUTDOWN] Vite close warning:", redactSecrets(viteErr?.message || viteErr));
+        } finally {
+          clearTimeout(forceExitTimer);
+          process.exit(0);
+        }
+      });
+    };
+
+    process.once("SIGTERM", () => shutdown("SIGTERM"));
+    process.once("SIGINT", () => shutdown("SIGINT"));
   } catch (initErr: any) {
     console.error("[CRITICAL] Server initialization failed:", redactSecrets(initErr?.message || initErr));
   }

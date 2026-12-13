@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { Router, type RequestHandler } from "express";
 import multer from "multer";
 import mammoth from "mammoth";
@@ -71,7 +72,10 @@ export function createAnalysisRouter({
     },
     async (req: any, res) => {
       res.set("X-Handled-By", "API-Analyze");
-      const requestId = Math.random().toString(36).substring(7);
+      const requestId =
+        typeof req.requestId === "string" && req.requestId
+          ? req.requestId
+          : crypto.randomUUID();
       try {
         const file = req.file;
         if (!file) {
@@ -216,10 +220,15 @@ export function createAnalysisRouter({
           `[${requestId}] Extraction complete. Length: ${text.length} chars (OCR used: ${ocrUsed})`,
         );
 
+        const boundedJobDescription =
+          typeof req.body?.jobDescription === "string"
+            ? req.body.jobDescription.slice(0, 30_000)
+            : "";
+
         const atsRulesResults = runAtsSimulation(
           text,
           pageCount,
-          req.body.jobDescription,
+          boundedJobDescription,
           safeFileName,
           ocrUsed,
           isScannedPdf,
@@ -318,7 +327,7 @@ export function createAnalysisRouter({
             : 1;
         const safeFileName =
           typeof atsMetadata?.fileName === "string"
-            ? atsMetadata.fileName.slice(0, 120)
+            ? atsMetadata.fileName.replace(/[\x00-\x1F\x7F]/g, "").slice(0, 120) || "Candidate_Resume.pdf"
             : "Candidate_Resume.pdf";
         const freshSim = runAtsSimulation(
           safeText,
@@ -384,11 +393,15 @@ export function createAnalysisRouter({
           : getModelCalibration();
 
       // Always run the calibrated Neural-Heuristic ATS & Deep Reasoning simulation first
+      const safeFileName =
+        typeof atsMetadata?.fileName === "string"
+          ? atsMetadata.fileName.replace(/[\x00-\x1F\x7F]/g, "").slice(0, 120) || "Candidate_Resume.pdf"
+          : "Candidate_Resume.pdf";
       const freshSim = runAtsSimulation(
         boundedResumeText,
         pageCount,
         jobDescription,
-        typeof atsMetadata?.fileName === "string" ? atsMetadata.fileName.slice(0, 120) : "Candidate_Resume.pdf",
+        safeFileName,
         Boolean(atsMetadata?.ocrUsed),
         Boolean(atsMetadata?.isScannedPdf),
         activeCalibration as any
@@ -399,8 +412,8 @@ export function createAnalysisRouter({
           (linkedinData && typeof linkedinData === "string" && linkedinData.trim().length > 10)
       );
 
-      // Strip demographic/age/prestige bias cues prior to LLM evaluation
-      const { sanitizedForEval, protectionsApplied } = stripDemographicBiasSignals(text);
+      // Strip demographic/age/prestige bias cues prior to LLM evaluation (strictly bounded)
+      const { sanitizedForEval, protectionsApplied } = stripDemographicBiasSignals(boundedResumeText);
       const safeResumeText = sanitizePromptInput(sanitizedForEval, 16000);
       const safeJobDescription = jobDescription
         ? sanitizePromptInput(jobDescription, 6000)
@@ -564,7 +577,7 @@ export function createAnalysisRouter({
 
       // Merge & enrich AI output with calibrated deterministic deep reasoning, itemized score ledger, and real-source citations
       const finalAnalysis = generateDeepDeterministicAnalysis(
-        text,
+        boundedResumeText,
         jobDescription || "",
         pageCount || 1,
         freshSim,
