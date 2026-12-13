@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import express from "express";
 import http from "node:http";
 import {
@@ -1645,6 +1647,53 @@ async function runSuite() {
       !String(genOversized.json?.atsMetadata?.fileName || "").includes("\u0000"),
       "Control bytes must be stripped from atsMetadata.fileName"
     );
+  });
+
+  await testCase("Docs/RouteSurfaceParity", "README.md API Surface matches server routes and stale /api/trend returns JSON 404", async () => {
+    const repoRoot = process.cwd();
+    const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf-8");
+
+    // Extract documented endpoints from the README markdown table (`| `METHOD` | `/api/...` | ...`)
+    const docRoutes = new Set<string>();
+    const docLineRegex = /^\|\s*`?(GET|POST|PUT|DELETE|PATCH)`?\s*\|\s*`(\/api\/[^`]+)`/gim;
+    let docMatch: RegExpExecArray | null;
+    while ((docMatch = docLineRegex.exec(readme)) !== null) {
+      docRoutes.add(`${docMatch[1].toUpperCase()} ${docMatch[2].trim()}`);
+    }
+
+    // Extract actual registered routes from server.ts and server/routes/*.ts
+    const serverFiles = [
+      path.join(repoRoot, "server.ts"),
+      ...fs
+        .readdirSync(path.join(repoRoot, "server/routes"))
+        .filter((f) => f.endsWith(".ts"))
+        .map((f) => path.join(repoRoot, "server/routes", f)),
+    ];
+    const codeRoutes = new Set<string>();
+    const codeRouteRegex = /\b(?:app|router)\.(get|post|put|delete|patch)\(\s*["'](\/api\/[^"']+)["']/g;
+    for (const file of serverFiles) {
+      const src = fs.readFileSync(file, "utf-8");
+      let codeMatch: RegExpExecArray | null;
+      while ((codeMatch = codeRouteRegex.exec(src)) !== null) {
+        const routePath = codeMatch[2].trim();
+        if (routePath === "/api/*") continue;
+        codeRoutes.add(`${codeMatch[1].toUpperCase()} ${routePath}`);
+      }
+    }
+
+    assert.ok(codeRoutes.size >= 17, `Expected at least 17 API routes, found ${codeRoutes.size}`);
+    for (const r of codeRoutes) {
+      assert.ok(docRoutes.has(r), `Undocumented active API route in README.md: ${r}`);
+    }
+    for (const r of docRoutes) {
+      assert.ok(codeRoutes.has(r), `Stale/nonexistent API route documented in README.md: ${r}`);
+    }
+    assert.ok(!readme.includes("/api/trend"), "Stale /api/trend reference must not exist in README.md");
+
+    // Live check: removed /api/trend returns JSON 404 (never SPA HTML)
+    const trendRes = await httpJson("/api/trend");
+    assert.equal(trendRes.status, 404);
+    assert.equal(trendRes.json?.error, "API endpoint not found.");
   });
 
   // =========================================================================
