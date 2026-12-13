@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import {
   BookmarkPlus,
   Check,
@@ -64,13 +64,32 @@ export function SessionHistoryDrawer({
   onDeleteItem,
   onOpenComparisonModal,
 }: SessionHistoryDrawerProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && editingVersionId === null) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, editingVersionId, onClose]);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-y-0 right-0 w-96 max-w-full bg-white/95 dark:bg-[#09090b]/95 backdrop-blur-3xl border-l border-zinc-200 dark:border-zinc-800 z-[60] shadow-2xl p-6 overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="history-drawer-title"
+      className="fixed inset-y-0 right-0 w-96 max-w-full bg-white/95 dark:bg-[#09090b]/95 backdrop-blur-3xl border-l border-zinc-200 dark:border-zinc-800 z-[60] shadow-2xl p-6 overflow-y-auto"
+    >
       <div className="flex items-center justify-between mb-6">
-        <h3 className="text-sm font-black text-zinc-950 dark:text-white uppercase tracking-widest flex items-center gap-2">
-          <Layers className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+        <h3
+          id="history-drawer-title"
+          className="text-sm font-black text-zinc-950 dark:text-white uppercase tracking-widest flex items-center gap-2"
+        >
+          <Layers className="h-4 w-4 text-violet-600 dark:text-violet-400" aria-hidden="true" />
           Analysis Archive
         </h3>
         <button
@@ -79,7 +98,7 @@ export function SessionHistoryDrawer({
           aria-label="Close History Drawer"
           className="text-zinc-500 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
 
@@ -106,9 +125,20 @@ export function SessionHistoryDrawer({
           {history.map((item, mapIdx) => (
             <div
               key={`${item.id}-${mapIdx}`}
+              role="button"
+              tabIndex={0}
+              aria-label={`Restore draft ${item.versionName || item.fileName}`}
               onClick={() => {
                 onRestoreVersion(item);
                 onClose();
+              }}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onRestoreVersion(item);
+                  onClose();
+                }
               }}
               className={`p-5 rounded-2xl border transition-all cursor-pointer group relative ${
                 compareIds.includes(item.id)
@@ -133,19 +163,20 @@ export function SessionHistoryDrawer({
                     aria-label="Rename draft"
                     className="h-6 w-6 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors flex items-center justify-center cursor-pointer"
                   >
-                    <Edit2 className="h-3.5 w-3.5" />
+                    <Edit2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
                     onClick={(e) => onToggleCompare(item.id, e)}
                     aria-label="Select for comparison"
+                    aria-pressed={compareIds.includes(item.id)}
                     className={`h-6 w-6 rounded flex items-center justify-center transition-colors cursor-pointer ${
                       compareIds.includes(item.id)
                         ? "bg-violet-600 text-white"
                         : "bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white"
                     }`}
                   >
-                    <Target className="h-3.5 w-3.5" />
+                    <Target className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -153,7 +184,7 @@ export function SessionHistoryDrawer({
                     aria-label="Delete draft"
                     className="h-6 w-6 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors flex items-center justify-center cursor-pointer"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -163,6 +194,7 @@ export function SessionHistoryDrawer({
                   <input
                     type="text"
                     value={editVersionName}
+                    aria-label="Draft version name"
                     onChange={(e) => onSetEditVersionName(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") onRenameItem(item.id, editVersionName);
@@ -173,10 +205,11 @@ export function SessionHistoryDrawer({
                   />
                   <button
                     type="button"
+                    aria-label="Confirm draft rename"
                     onClick={() => onRenameItem(item.id, editVersionName)}
                     className="text-violet-600 dark:text-violet-400 p-1 hover:bg-zinc-200 dark:hover:bg-zinc-800 rounded cursor-pointer"
                   >
-                    <Check className="h-3 w-3" />
+                    <Check className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </div>
               ) : (

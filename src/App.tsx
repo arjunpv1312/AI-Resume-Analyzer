@@ -2445,27 +2445,60 @@ export default function App() {
 
                 {/* Simplified 5-Tab Studio Navigation */}
                 <div className="flex items-center justify-between gap-4 p-1.5 bg-zinc-100/90 dark:bg-zinc-900/90 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 overflow-x-auto no-print">
-                  <div className="flex items-center gap-1 min-w-max">
+                  <div
+                    role="tablist"
+                    aria-label="Analysis Workspace Views"
+                    className="flex items-center gap-1 min-w-max"
+                  >
                     {[
                       { id: "scorecard", label: "Scorecard", icon: BarChart2 },
                       { id: "skills", label: "Skills & Keywords", icon: Target, badge: `${(result.missingSkills?.length ?? result.skillGapReport?.length ?? 0)} Gaps` },
                       { id: "career", label: "Career & Prep", icon: TrendingUp },
                       { id: "canvas", label: "Resume Canvas", icon: FileText, badge: file ? "Live" : undefined },
                       { id: "future", label: "Forecast Lab", icon: Sparkles },
-                    ].map((tab) => {
+                    ].map((tab, tabIdx, allTabs) => {
                       const Icon = tab.icon;
                       const isActive = activeStudioTab === tab.id;
+                      const focusTab = (targetIdx: number) => {
+                        const target = allTabs[targetIdx];
+                        if (!target) return;
+                        setActiveStudioTab(target.id as any);
+                        requestAnimationFrame(() => {
+                          document.getElementById(`studio-tab-${target.id}`)?.focus();
+                        });
+                      };
                       return (
                         <button
                           key={tab.id}
+                          type="button"
+                          id={`studio-tab-${tab.id}`}
+                          role="tab"
+                          aria-selected={isActive}
+                          aria-controls={`studio-tabpanel-${tab.id}`}
+                          tabIndex={isActive ? 0 : -1}
                           onClick={() => setActiveStudioTab(tab.id as any)}
+                          onKeyDown={(e) => {
+                            if (e.key === "ArrowRight") {
+                              e.preventDefault();
+                              focusTab((tabIdx + 1) % allTabs.length);
+                            } else if (e.key === "ArrowLeft") {
+                              e.preventDefault();
+                              focusTab((tabIdx - 1 + allTabs.length) % allTabs.length);
+                            } else if (e.key === "Home") {
+                              e.preventDefault();
+                              focusTab(0);
+                            } else if (e.key === "End") {
+                              e.preventDefault();
+                              focusTab(allTabs.length - 1);
+                            }
+                          }}
                           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
                             isActive
                               ? "bg-white dark:bg-zinc-950 text-[#4c1d95] dark:text-purple-300 shadow-sm border border-zinc-200/80 dark:border-zinc-800 font-extrabold"
                               : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-white/60 dark:hover:bg-zinc-800/70"
                           }`}
                         >
-                          <Icon className={`w-3.5 h-3.5 ${isActive ? "text-[#7e22ce] dark:text-purple-400" : "text-zinc-400"}`} />
+                          <Icon className={`w-3.5 h-3.5 ${isActive ? "text-[#7e22ce] dark:text-purple-400" : "text-zinc-400"}`} aria-hidden="true" />
                           <span>{tab.label}</span>
                           {tab.badge && (
                             <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold tabular-nums ${
@@ -2483,7 +2516,12 @@ export default function App() {
 
               {/* TAB 4: Resume Artboard View */}
               {activeStudioTab === "canvas" && (
-                <div className="mb-12">
+                <div
+                  id="studio-tabpanel-canvas"
+                  role="tabpanel"
+                  aria-labelledby="studio-tab-canvas"
+                  className="mb-12"
+                >
                   <PanelErrorBoundary compact title="Resume Canvas View">
                     <Suspense fallback={<LazyPanelFallback />}>
                       <ResumeCanvasTab
@@ -2500,103 +2538,127 @@ export default function App() {
 
               {/* TAB 1: SCORECARD (Also shown in Executive Brief Mode) */}
               {activeStudioTab !== "canvas" && (isExecutiveMode || activeStudioTab === "scorecard") && (
-                <PanelErrorBoundary compact title="Scorecard View">
-                  <Suspense fallback={<LazyPanelFallback />}>
-                    <ScorecardTabView
-                      result={result}
-                      file={file}
-                      isExecutiveMode={isExecutiveMode}
-                      hasLinkedInConnected={hasLinkedInConnected}
-                      linkedinUrl={linkedinUrl}
-                      linkedInTrustScore={linkedInTrustScore}
-                      linkedInTrustReport={linkedInTrustReport}
-                      isVerifyingLinkedInTrust={isVerifyingLinkedInTrust}
-                      linkedInSubView={linkedInSubView}
-                      setLinkedInSubView={setLinkedInSubView}
-                      isDownloadingNetworkDossier={isDownloadingNetworkDossier}
-                      networkDossierSuccess={networkDossierSuccess}
-                      onOpenPdfPreview={() => setIsPdfPreviewOpen(true)}
-                      onPrintFullReport={handleFullReportPdfPrint}
-                      onExportExcel={exportToExcel}
-                      onOpenResumeBuilder={() => setIsResumeBuilderOpen(true)}
-                      onCalibrateWeights={() => {
-                        setActiveStudioTab("career");
-                        setTimeout(() => {
-                          document
-                            .getElementById("model-training-studio-section")
-                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                        }, 80);
-                      }}
-                      onOpenConnectLinkedInModal={() => setIsConnectLinkedInModalOpen(true)}
-                      onOpenLinkedInVerificationModal={() => setIsLinkedInVerificationModalOpen(true)}
-                      onOpenShareTrustScore={() => setIsShareTrustScoreOpen(true)}
-                      onOpenWalkthrough={() => setIsTrustScoreWalkthroughOpen(true)}
-                      onVerifyLinkedInTrust={handleVerifyLinkedInTrust}
-                      onDownloadNetworkDossier={handleDownloadNetworkDossier}
-                    />
-                  </Suspense>
-                </PanelErrorBoundary>
+                <div
+                  id="studio-tabpanel-scorecard"
+                  role="tabpanel"
+                  aria-labelledby="studio-tab-scorecard"
+                >
+                  <PanelErrorBoundary compact title="Scorecard View">
+                    <Suspense fallback={<LazyPanelFallback />}>
+                      <ScorecardTabView
+                        result={result}
+                        file={file}
+                        isExecutiveMode={isExecutiveMode}
+                        hasLinkedInConnected={hasLinkedInConnected}
+                        linkedinUrl={linkedinUrl}
+                        linkedInTrustScore={linkedInTrustScore}
+                        linkedInTrustReport={linkedInTrustReport}
+                        isVerifyingLinkedInTrust={isVerifyingLinkedInTrust}
+                        linkedInSubView={linkedInSubView}
+                        setLinkedInSubView={setLinkedInSubView}
+                        isDownloadingNetworkDossier={isDownloadingNetworkDossier}
+                        networkDossierSuccess={networkDossierSuccess}
+                        onOpenPdfPreview={() => setIsPdfPreviewOpen(true)}
+                        onPrintFullReport={handleFullReportPdfPrint}
+                        onExportExcel={exportToExcel}
+                        onOpenResumeBuilder={() => setIsResumeBuilderOpen(true)}
+                        onCalibrateWeights={() => {
+                          setActiveStudioTab("career");
+                          setTimeout(() => {
+                            document
+                              .getElementById("model-training-studio-section")
+                              ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                          }, 80);
+                        }}
+                        onOpenConnectLinkedInModal={() => setIsConnectLinkedInModalOpen(true)}
+                        onOpenLinkedInVerificationModal={() => setIsLinkedInVerificationModalOpen(true)}
+                        onOpenShareTrustScore={() => setIsShareTrustScoreOpen(true)}
+                        onOpenWalkthrough={() => setIsTrustScoreWalkthroughOpen(true)}
+                        onVerifyLinkedInTrust={handleVerifyLinkedInTrust}
+                        onDownloadNetworkDossier={handleDownloadNetworkDossier}
+                      />
+                    </Suspense>
+                  </PanelErrorBoundary>
+                </div>
               )}
 
               {activeStudioTab === "skills" && !isExecutiveMode && (
-                <PanelErrorBoundary compact title="Skills & Keywords View">
-                  <Suspense fallback={<LazyPanelFallback />}>
-                    <SkillsKeywordsTabView
-                      result={result}
-                      jobDescription={jobDescription}
-                      skillVisualizationMode={skillVisualizationMode}
-                      setSkillVisualizationMode={setSkillVisualizationMode}
-                      skillSearchQuery={skillSearchQuery}
-                      setSkillSearchQuery={setSkillSearchQuery}
-                      skillStatusFilter={skillStatusFilter}
-                      setSkillStatusFilter={setSkillStatusFilter}
-                      onMissingSkillClick={handleMissingSkillClick}
-                      onMissingKeywordClick={handleMissingKeywordClick}
-                      onYoYDataLoaded={(yoyData) =>
-                        setResult((prev) => (prev ? { ...prev, skillYoYGrowth: yoyData } : prev))
-                      }
-                      onFixInCopilot={(prompt) => {
-                        setCopilotExternalPrompt({ id: Date.now(), prompt });
-                        setIsCopilotDrawerOpen(true);
-                      }}
-                    />
-                  </Suspense>
-                </PanelErrorBoundary>
+                <div
+                  id="studio-tabpanel-skills"
+                  role="tabpanel"
+                  aria-labelledby="studio-tab-skills"
+                >
+                  <PanelErrorBoundary compact title="Skills & Keywords View">
+                    <Suspense fallback={<LazyPanelFallback />}>
+                      <SkillsKeywordsTabView
+                        result={result}
+                        jobDescription={jobDescription}
+                        skillVisualizationMode={skillVisualizationMode}
+                        setSkillVisualizationMode={setSkillVisualizationMode}
+                        skillSearchQuery={skillSearchQuery}
+                        setSkillSearchQuery={setSkillSearchQuery}
+                        skillStatusFilter={skillStatusFilter}
+                        setSkillStatusFilter={setSkillStatusFilter}
+                        onMissingSkillClick={handleMissingSkillClick}
+                        onMissingKeywordClick={handleMissingKeywordClick}
+                        onYoYDataLoaded={(yoyData) =>
+                          setResult((prev) => (prev ? { ...prev, skillYoYGrowth: yoyData } : prev))
+                        }
+                        onFixInCopilot={(prompt) => {
+                          setCopilotExternalPrompt({ id: Date.now(), prompt });
+                          setIsCopilotDrawerOpen(true);
+                        }}
+                      />
+                    </Suspense>
+                  </PanelErrorBoundary>
+                </div>
               )}
 
               {activeStudioTab === "career" && !isExecutiveMode && (
-                <PanelErrorBoundary compact title="Career & Prep View">
-                  <Suspense fallback={<LazyPanelFallback />}>
-                    <CareerPrepTabView
-                      result={result}
-                      jobDescription={jobDescription}
-                      linkedinUrl={linkedinUrl}
-                      linkedinData={linkedinData}
-                      checkedActionItems={checkedActionItems}
-                      onToggleActionItem={toggleActionItem}
-                      selectedRecommendation={selectedRecommendation}
-                      recommendationDetail={recommendationDetail}
-                      isGeneratingRecDetail={isGeneratingRecDetail}
-                      onExpandRecommendation={handleExpandRecommendation}
-                      onFixInCopilot={(prompt) => {
-                        setCopilotExternalPrompt({ id: Date.now(), prompt });
-                        setIsCopilotDrawerOpen(true);
-                      }}
-                      onAnalysisUpdated={setResult}
-                    />
-                  </Suspense>
-                </PanelErrorBoundary>
+                <div
+                  id="studio-tabpanel-career"
+                  role="tabpanel"
+                  aria-labelledby="studio-tab-career"
+                >
+                  <PanelErrorBoundary compact title="Career & Prep View">
+                    <Suspense fallback={<LazyPanelFallback />}>
+                      <CareerPrepTabView
+                        result={result}
+                        jobDescription={jobDescription}
+                        linkedinUrl={linkedinUrl}
+                        linkedinData={linkedinData}
+                        checkedActionItems={checkedActionItems}
+                        onToggleActionItem={toggleActionItem}
+                        selectedRecommendation={selectedRecommendation}
+                        recommendationDetail={recommendationDetail}
+                        isGeneratingRecDetail={isGeneratingRecDetail}
+                        onExpandRecommendation={handleExpandRecommendation}
+                        onFixInCopilot={(prompt) => {
+                          setCopilotExternalPrompt({ id: Date.now(), prompt });
+                          setIsCopilotDrawerOpen(true);
+                        }}
+                        onAnalysisUpdated={setResult}
+                      />
+                    </Suspense>
+                  </PanelErrorBoundary>
+                </div>
               )}
 
               {activeStudioTab === "future" && !isExecutiveMode && (
-                <PanelErrorBoundary compact title="Career Forecast Lab">
-                  <Suspense fallback={<LazyPanelFallback />}>
-                    <FutureIntelligenceTab
-                      result={result}
-                      onOpenTraceDrawer={() => setIsTraceDrawerOpen(true)}
-                    />
-                  </Suspense>
-                </PanelErrorBoundary>
+                <div
+                  id="studio-tabpanel-future"
+                  role="tabpanel"
+                  aria-labelledby="studio-tab-future"
+                >
+                  <PanelErrorBoundary compact title="Career Forecast Lab">
+                    <Suspense fallback={<LazyPanelFallback />}>
+                      <FutureIntelligenceTab
+                        result={result}
+                        onOpenTraceDrawer={() => setIsTraceDrawerOpen(true)}
+                      />
+                    </Suspense>
+                  </PanelErrorBoundary>
+                </div>
               )}
             </div>
           )}

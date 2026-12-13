@@ -1712,6 +1712,27 @@ async function runSuite() {
     }
   });
 
+  await testCase("A11y/SemanticControls", "Workspace tabs and modal drawers expose ARIA tablist/dialog roles and keyboard support", () => {
+    const repoRoot = process.cwd();
+    const appSrc = fs.readFileSync(path.join(repoRoot, "src/App.tsx"), "utf-8");
+    assert.ok(appSrc.includes('role="tablist"'), "Missing ARIA tablist in src/App.tsx");
+    assert.ok(appSrc.includes('role="tab"'), "Missing ARIA tab role in src/App.tsx");
+    assert.ok(appSrc.includes("aria-selected={isActive}"), "Missing aria-selected on tabs in src/App.tsx");
+    assert.ok(appSrc.includes("ArrowRight") && appSrc.includes("ArrowLeft"), "Missing keyboard arrow navigation on tabs");
+    for (const tabId of ["scorecard", "skills", "career", "canvas", "future"]) {
+      assert.ok(appSrc.includes(`id="studio-tabpanel-${tabId}"`), `Missing tabpanel id for ${tabId}`);
+      assert.ok(appSrc.includes(`aria-labelledby="studio-tab-${tabId}"`), `Missing tabpanel aria-labelledby for ${tabId}`);
+    }
+
+    for (const comp of ["src/components/SessionHistoryDrawer.tsx", "src/components/MissingKeywordHelper.tsx"]) {
+      const compSrc = fs.readFileSync(path.join(repoRoot, comp), "utf-8");
+      assert.ok(compSrc.includes('role="dialog"'), `Missing role="dialog" in ${comp}`);
+      assert.ok(compSrc.includes('aria-modal="true"'), `Missing aria-modal="true" in ${comp}`);
+      assert.ok(compSrc.includes("aria-labelledby="), `Missing aria-labelledby in ${comp}`);
+      assert.ok(compSrc.includes('"Escape"'), `Missing Escape-key dismissal in ${comp}`);
+    }
+  });
+
   // =========================================================================
   // REPORT
   // =========================================================================

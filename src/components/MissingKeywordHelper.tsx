@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Copy,
   Check,
@@ -162,6 +162,15 @@ export const MissingKeywordHelper: React.FC<MissingKeywordHelperProps> = ({
 }) => {
   const [copiedType, setCopiedType] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!keyword) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [keyword, onClose]);
+
   if (!keyword) return null;
 
   const recommendations = generateKeywordPlacementRecommendations(
@@ -184,6 +193,9 @@ export const MissingKeywordHelper: React.FC<MissingKeywordHelperProps> = ({
       <div className="fixed inset-0" onClick={onClose} />
 
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="missing-keyword-dialog-title"
         style={
           anchorPosition && window.innerWidth > 768
             ? {
@@ -202,7 +214,7 @@ export const MissingKeywordHelper: React.FC<MissingKeywordHelperProps> = ({
           <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800">
             <div className="flex items-center gap-2.5">
               <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-400">
-                <Target className="w-4 h-4" />
+                <Target className="w-4 h-4" aria-hidden="true" />
               </div>
               <div>
                 <div className="flex items-center gap-2 text-[10px] font-black tracking-widest uppercase">
@@ -210,7 +222,10 @@ export const MissingKeywordHelper: React.FC<MissingKeywordHelperProps> = ({
                   <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
                   <span className="text-violet-700 dark:text-violet-400">ATS Impact: High</span>
                 </div>
-                <h3 className="text-base font-black text-zinc-950 dark:text-white mt-0.5">
+                <h3
+                  id="missing-keyword-dialog-title"
+                  className="text-base font-black text-zinc-950 dark:text-white mt-0.5"
+                >
                   "{keyword}"
                 </h3>
               </div>
@@ -219,10 +234,11 @@ export const MissingKeywordHelper: React.FC<MissingKeywordHelperProps> = ({
             <button
               type="button"
               onClick={onClose}
+              aria-label="Close missing keyword helper"
               className="p-1 rounded-lg text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               title="Close"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
