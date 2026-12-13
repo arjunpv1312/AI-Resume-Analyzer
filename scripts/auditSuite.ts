@@ -66,6 +66,17 @@ import {
   escapeXml,
   parseSafeLinkedInUsername,
 } from "../server/routes/linkedinRoutes";
+import { normalizeAnalysisResult } from "../src/utils/normalizeAnalysisResult";
+import { applyPatchToSnapshot } from "../src/utils/resumePatch";
+import type { AtsResumeData } from "../src/utils/docxExport";
+import {
+  ROLE_PRESETS,
+  SAMPLE_RESUME_CONTENT,
+  SAMPLE_JOB_DESCRIPTION,
+  SAMPLE_LINKEDIN_URL,
+  SAMPLE_LINKEDIN_DATA,
+  createSampleResumeFile,
+} from "../src/data/sampleResume";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://127.0.0.1:3000";
 
@@ -1213,6 +1224,241 @@ async function runSuite() {
     assert.equal(parseSafeLinkedInUsername("https://169.254.169.254/in/metadata"), null);
     assert.equal(parseSafeLinkedInUsername("not-a-linkedin-url.evil.com/in/user"), null);
     assert.equal(parseSafeLinkedInUsername("a"), null);
+  });
+
+  // =========================================================================
+  // 6. FRONTEND NORMALIZATION, PATCHING, URL EDGE CASES & FIXTURE CONTRACTS
+  // =========================================================================
+  await testCase("Unit/Normalize", "normalizeAnalysisResult clamps scores, scales decimal confidences, filters invalid arrays, and handles corrupted payloads", () => {
+    // Null / primitive corruption never crashes and populates safe defaults
+    for (const corrupt of [null, undefined, "corrupt-string", 42]) {
+      const normalized = normalizeAnalysisResult(corrupt);
+      assert.equal(normalized.overallScore, 70);
+      assert.equal(normalized.atsCompatibility, 72);
+      assert.equal(normalized.skillsMatch, 70);
+      assert.equal(normalized.careerPath.topRole, "Target Role");
+      assert.equal(normalized.careerPath.confidence, 78);
+      assert.deepEqual(normalized.foundSkills, []);
+      assert.deepEqual(normalized.atsAnalysis.keywordOptimizations, []);
+    }
+
+    const edge = normalizeAnalysisResult({
+      overallScore: 999,
+      atsCompatibility: -25,
+      skillsMatch: Number.NaN,
+      formattingHealthScore: Number.POSITIVE_INFINITY,
+      careerTrajectoryFitScore: "84.6",
+      foundSkills: ["TypeScript", "", "   ", 123, null, "Kubernetes"],
+      missingSkills: [undefined, "Terraform"],
+      careerPath: {
+        topRole: "Principal Systems Architect",
+        confidence: 0.88,
+        alternatives: [
+          null,
+          { role: "Staff Engineer", match: 0.91, reasoning: "Strong systems background" },
+          { role: "AI Lead", match: 140 },
+        ],
+      },
+      atsAnalysis: {
+        formattingScore: 105,
+        keywordDensity: "not-a-number",
+        keywordOptimizations: [
+          { keyword: "", suggestedPhrases: ["ignored"] },
+          { keyword: "Kubernetes", suggestedPhrases: ["Orchestrated EKS clusters", 99, "  "] },
+        ],
+      },
+      linkedinComparison: {
+        hasLinkedIn: false,
+        resumeHeadline: "Staff Engineer",
+        linkedinHeadline: "",
+        matchAnalysis: "LinkedIn profile is missing.",
+        missingFromResume: ["  ", "GraphQL"],
+        missingFromLinkedIn: null,
+      },
+      fairnessAudit: {
+        biasProtectionsApplied: ["Redacted DOB", 42],
+        groundingStatus: "unexpected_mode",
+        optionalSourcesExcludedWithoutPenalty: ["LinkedIn"],
+        modelDisclosure: "Calibrated rubric",
+      },
+      futureIntelligence: {
+        optimalCareerPath: null,
+        attestation: null,
+      },
+      skillYoYGrowth: { summary: "missing items array" },
+    });
+
+    assert.equal(edge.overallScore, 100);
+    assert.equal(edge.atsCompatibility, 0);
+    assert.equal(edge.skillsMatch, 70);
+    assert.equal(edge.formattingHealthScore, 75);
+    assert.equal(edge.careerTrajectoryFitScore, 85);
+    assert.deepEqual(edge.foundSkills, ["TypeScript", "Kubernetes"]);
+    assert.deepEqual(edge.missingSkills, ["Terraform"]);
+    assert.equal(edge.careerPath.confidence, 88);
+    assert.equal(edge.careerPath.alternatives.length, 2);
+    assert.equal(edge.careerPath.alternatives[0].match, 91);
+    assert.equal(edge.careerPath.alternatives[1].match, 100);
+    assert.equal(edge.atsAnalysis.formattingScore, 100);
+    assert.equal(edge.atsAnalysis.keywordDensity, 0);
+    assert.deepEqual(edge.atsAnalysis.keywordOptimizations, [
+      { keyword: "Kubernetes", suggestedPhrases: ["Orchestrated EKS clusters"] },
+    ]);
+    assert.equal(edge.linkedinComparison?.hasLinkedIn, false);
+    assert.deepEqual(edge.linkedinComparison?.missingFromResume, ["GraphQL"]);
+    assert.deepEqual(edge.linkedinComparison?.missingFromLinkedIn, []);
+    assert.equal(edge.fairnessAudit?.groundingStatus, "deterministic_baseline");
+    assert.equal(edge.futureIntelligence?.attestation.linkedinStatus, "missing_excluded");
+    assert.equal(edge.skillYoYGrowth, undefined);
+  });
+
+  await testCase("Unit/ResumePatch", "applyPatchToSnapshot preserves immutability, deduplicates skills, and clamps experience indices", () => {
+    const baseSnapshot: AtsResumeData = {
+      name: "Alex Mercer",
+      title: "Software Engineer",
+      contact: { email: "alex@example.com" },
+      summary: "Original summary.",
+      experience: [
+        {
+          id: "exp_1",
+          company: "CloudScale",
+          position: "Senior Engineer",
+          duration: "2021 - Present",
+          bulletPoints: ["Built APIs.", "Managed deploys."],
+        },
+      ],
+      education: [{ id: "edu_1", degree: "B.S. CS", institution: "UC Berkeley", year: "2018" }],
+      skills: { core: ["TypeScript", "AWS"] },
+    };
+
+    // 1. Title & summary updates without mutating baseSnapshot
+    const withTitle = applyPatchToSnapshot(baseSnapshot, {
+      id: "p_title",
+      label: "Update title",
+      targetSection: "title",
+      beforeText: "Software Engineer",
+      afterText: "Staff Distributed Systems Engineer",
+      estimatedPointsGain: 4,
+    });
+    assert.equal(withTitle.title, "Staff Distributed Systems Engineer");
+    assert.equal(baseSnapshot.title, "Software Engineer");
+
+    const withSummary = applyPatchToSnapshot(withTitle, {
+      id: "p_sum",
+      label: "Update summary",
+      targetSection: "summary",
+      beforeText: "Original summary.",
+      afterText: "Staff architect scaling 10M+ daily requests.",
+      estimatedPointsGain: 5,
+    });
+    assert.equal(withSummary.summary, "Staff architect scaling 10M+ daily requests.");
+
+    // 2. Skills deduplication via skillsToAdd and fallback "Adds: ..." parsing
+    const withSkillsExplicit = applyPatchToSnapshot(withSummary, {
+      id: "p_sk1",
+      label: "Add core skills",
+      targetSection: "skills",
+      beforeText: "TypeScript, AWS",
+      afterText: "Adds: AWS, Kubernetes, Go",
+      skillsToAdd: ["AWS", "Kubernetes", "Go"],
+      estimatedPointsGain: 6,
+    });
+    assert.deepEqual(withSkillsExplicit.skills.core, ["TypeScript", "AWS", "Kubernetes", "Go"]);
+
+    const withSkillsParsed = applyPatchToSnapshot(withSkillsExplicit, {
+      id: "p_sk2",
+      label: "Add parsed skills",
+      targetSection: "skills",
+      beforeText: "",
+      afterText: "Adds: Go, PostgreSQL, Redis, ",
+      estimatedPointsGain: 4,
+    });
+    assert.deepEqual(withSkillsParsed.skills.core, ["TypeScript", "AWS", "Kubernetes", "Go", "PostgreSQL", "Redis"]);
+
+    // 3. Experience bullet replacement with out-of-bounds expIndex clamping & append fallback
+    const replacedBullet = applyPatchToSnapshot(withSkillsParsed, {
+      id: "p_exp1",
+      label: "Upgrade bullet 0",
+      targetSection: "experience",
+      expIndex: 99,
+      bulletIndex: 0,
+      beforeText: "Built APIs.",
+      afterText: "Architected Node.js APIs cutting p99 latency by 42%.",
+      estimatedPointsGain: 6,
+    });
+    assert.equal(replacedBullet.experience[0].bulletPoints[0], "Architected Node.js APIs cutting p99 latency by 42%.");
+    assert.equal(replacedBullet.experience[0].bulletPoints.length, 2);
+
+    const appendedBullet = applyPatchToSnapshot(replacedBullet, {
+      id: "p_exp2",
+      label: "Append bullet",
+      targetSection: "experience",
+      expIndex: -3,
+      beforeText: "",
+      afterText: "Automated Terraform CI/CD pipelines across 12 services.",
+      estimatedPointsGain: 5,
+    });
+    assert.equal(appendedBullet.experience[0].bulletPoints.length, 3);
+    assert.equal(appendedBullet.experience[0].bulletPoints[2], "Automated Terraform CI/CD pipelines across 12 services.");
+
+    // 4. Empty experience list bootstraps cleanly
+    const emptyExpSnapshot: AtsResumeData = { ...baseSnapshot, experience: [] };
+    const bootstrapped = applyPatchToSnapshot(emptyExpSnapshot, {
+      id: "p_boot",
+      label: "Bootstrap experience",
+      targetSection: "experience",
+      beforeText: "",
+      afterText: "Spearheaded multi-region failover architecture.",
+      estimatedPointsGain: 7,
+    });
+    assert.equal(bootstrapped.experience.length, 1);
+    assert.deepEqual(bootstrapped.experience[0].bulletPoints, ["Spearheaded multi-region failover architecture."]);
+    assert.equal(baseSnapshot.experience[0].bulletPoints[0], "Built APIs.");
+  });
+
+  await testCase("Unit/XSS", "toSafeExternalHref blocks non-HTTP(S) schemes, newline obfuscation, and non-domain strings while preserving valid URLs", () => {
+    const blockedMore: unknown[] = [
+      "file:///etc/passwd",
+      "ftp://files.example.com/resume.pdf",
+      "blob:https://example.com/1234",
+      "about:blank",
+      "mailto:alex@example.com",
+      "java\nscript:alert(1)",
+      "localhost",
+      "justplainwords",
+    ];
+    for (const payload of blockedMore) {
+      assert.equal(toSafeExternalHref(payload), null, `Should block non-HTTP(S) / invalid URL: ${String(payload)}`);
+    }
+    assert.equal(
+      toSafeExternalHref("https://sub.domain.co.uk:8443/path?a=1#frag"),
+      "https://sub.domain.co.uk:8443/path?a=1#frag"
+    );
+  });
+
+  await testCase("Unit/Fixtures", "sampleResume exports valid presets, LinkedIn fixtures, and a File accepted by uploadValidator", async () => {
+    assert.ok(ROLE_PRESETS.length >= 3);
+    const seenLabels = new Set<string>();
+    for (const preset of ROLE_PRESETS) {
+      assert.ok(preset.label.trim().length > 0);
+      assert.ok(!seenLabels.has(preset.label));
+      seenLabels.add(preset.label);
+      assert.ok(preset.jd.trim().length > 40);
+    }
+
+    assert.ok(SAMPLE_RESUME_CONTENT.includes("EXPERIENCE") && SAMPLE_RESUME_CONTENT.includes("SKILLS"));
+    assert.ok(SAMPLE_JOB_DESCRIPTION.length > 50);
+    assert.equal(parseSafeLinkedInUsername(SAMPLE_LINKEDIN_URL), "alexmercer-tech");
+    assert.ok(SAMPLE_LINKEDIN_DATA.includes("Headline:"));
+
+    const sampleFile = createSampleResumeFile();
+    assert.equal(sampleFile.type, "text/plain");
+    assert.ok(sampleFile.name.endsWith(".txt"));
+    const sampleBuf = Buffer.from(await sampleFile.arrayBuffer());
+    assert.equal(sampleBuf.toString("utf-8"), SAMPLE_RESUME_CONTENT);
+    const validation = validateUploadedFileBuffer(sampleBuf, sampleFile.type, sampleFile.name);
+    assert.equal(validation.valid, true);
+    assert.equal(validation.kind, "text");
   });
 
   // =========================================================================
