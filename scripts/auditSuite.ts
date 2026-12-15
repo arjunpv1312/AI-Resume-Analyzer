@@ -98,6 +98,10 @@ import {
   hydrateCompletedAnalysisPayload,
   buildPostAuditCopilotMessage,
 } from "../src/hooks/useResumeAnalysis";
+import {
+  buildFallbackAtsResume,
+  mergeBatchPatchedAnalysis,
+} from "../src/hooks/useBatchPatchWorkflow";
 import type { AtsResumeData } from "../src/utils/docxExport";
 import {
   ROLE_PRESETS,
@@ -2035,6 +2039,62 @@ async function runSuite() {
     assert.equal(starterMsg.role, "model");
     assert.ok(starterMsg.text.includes("90% match"));
     assert.equal(starterMsg.followUpPrompts?.length, 2);
+  });
+
+  await testCase("Unit/BatchPatchMerge", "buildFallbackAtsResume and mergeBatchPatchedAnalysis merge patched skills, update keywords, and preserve score invariants", () => {
+    const baseAnalysis = normalizeAnalysisResult({
+      overallScore: 76,
+      atsCompatibility: 74,
+      formattingHealthScore: 72,
+      foundSkills: ["TypeScript"],
+      missingSkills: ["Terraform", "GraphQL"],
+      careerPath: { topRole: "Staff Backend Engineer", confidence: 90, alternatives: [] },
+      atsAnalysis: {
+        formattingScore: 72,
+        keywordDensity: 65,
+        bulletPointQualityScore: 70,
+        jobKeywordsFound: ["TypeScript"],
+        jobKeywordsMissing: ["Terraform", "Docker"],
+      },
+    });
+
+    const fallbackResume = buildFallbackAtsResume(baseAnalysis, null, "Built TypeScript microservices");
+    assert.equal(fallbackResume.title, "Staff Backend Engineer");
+    assert.deepEqual(fallbackResume.skills.core, ["TypeScript"]);
+
+    const patchedResume = applyPatchToSnapshot(fallbackResume, {
+      id: "patch_1",
+      title: "Add Cloud Infra Skills",
+      section: "skills",
+      skillsToAdd: ["Terraform"],
+      impact: "+6 ATS match",
+    } as any);
+
+    const merged = mergeBatchPatchedAnalysis({
+      result: baseAnalysis,
+      updatedResume: patchedResume,
+      updatedPlainText: "TypeScript Terraform Kubernetes",
+      entries: [
+        {
+          messageId: "m1",
+          patch: { id: "patch_1", skillsToAdd: ["Terraform"] } as any,
+        },
+      ],
+      serverScoreData: {
+        overallAtsScore: 88,
+        formattingScore: 84,
+        bulletPointQualityScore: 86,
+        keywordDensity: 82,
+        jobKeywordsFound: ["TypeScript", "Terraform"],
+        jobKeywordsMissing: ["Terraform", "Docker"],
+      },
+    });
+
+    assert.ok(merged.overallScore >= 85 && merged.overallScore <= 99);
+    assert.ok(merged.foundSkills.includes("Terraform"));
+    assert.ok(!merged.missingSkills.includes("Terraform"));
+    assert.deepEqual(merged.atsAnalysis.jobKeywordsMissing, ["Docker"]);
+    assert.equal(merged.atsMetadata?.rawText, "TypeScript Terraform Kubernetes");
   });
 
   // =========================================================================

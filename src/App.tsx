@@ -28,12 +28,11 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { serializeResumeDataToText } from "./hooks/useAtsScoreEngine";
 import { useSessionHistory } from "./hooks/useSessionHistory";
 import { useResumeExports } from "./hooks/useResumeExports";
 import { useResumeAnalysis } from "./hooks/useResumeAnalysis";
+import { useBatchPatchWorkflow } from "./hooks/useBatchPatchWorkflow";
 import type { AtsResumeData } from "./utils/docxExport";
-import { applyPatchToSnapshot } from "./utils/resumePatch";
 import { PanelErrorBoundary } from "./components/AppErrorBoundary";
 import { normalizeAnalysisResult } from "./utils/normalizeAnalysisResult";
 import { ResumeHealthGauge } from "./components/ResumeHealthGauge";
@@ -573,12 +572,23 @@ export default function App() {
     prompt: string;
   } | null>(null);
 
-  const [isBatchApplyingPatches, setIsBatchApplyingPatches] = useState(false);
-  const [batchUndoSnapshot, setBatchUndoSnapshot] = useState<{
-    resumeData: AtsResumeData | null;
-    result: AnalysisResult | null;
-    chatMessages: AtsChatMessage[];
-  } | null>(null);
+  const {
+    isBatchApplyingPatches,
+    batchUndoSnapshot,
+    handleApplyBatchPatchesFromDrawer,
+    handleUndoBatchFromDrawer,
+    resetBatchPatchState,
+  } = useBatchPatchWorkflow({
+    result,
+    file,
+    jobDescription,
+    sharedResumeData,
+    sharedChatMessages,
+    setSharedResumeData,
+    setResult,
+    setSharedChatMessages,
+    setSnapshotToast,
+  });
 
   const handleVerifyPortfolioLink = async (customUrl?: string) => {
     const targetUrl = (customUrl !== undefined ? customUrl : portfolioUrl).trim();
@@ -615,209 +625,6 @@ export default function App() {
     setPendingPatchToApply({ patch, messageId });
     setIsCopilotDrawerOpen(false);
     setIsResumeBuilderOpen(true);
-  };
-
-  const handleApplyBatchPatchesFromDrawer = async (
-    entries: { patch: AtsResumePatch; messageId: string }[]
-  ) => {
-    if (!result || entries.length === 0 || isBatchApplyingPatches) return;
-    setIsBatchApplyingPatches(true);
-    try {
-      const undoBaseline = {
-        resumeData: sharedResumeData ? JSON.parse(JSON.stringify(sharedResumeData)) : null,
-        result: JSON.parse(JSON.stringify(result)),
-        chatMessages: JSON.parse(JSON.stringify(sharedChatMessages)),
-      };
-
-      let baseResume: AtsResumeData | null = sharedResumeData;
-      const rawText =
-        result?.atsMetadata?.rawText ||
-        result?.resumeRewriteDraft ||
-        result?.summary ||
-        result?.executiveSummary ||
-        "";
-
-      if (!baseResume) {
-        try {
-          const genRes = await fetch("/api/generate-ats-resume", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              resumeText: rawText,
-              jobDescription,
-              analysisResult: result,
-            }),
-          });
-          const genData = await genRes.json();
-          if (genRes.ok && genData?.name) {
-            baseResume = genData;
-          }
-        } catch {
-          // Fall back to deterministic structure from current analysis below
-        }
-      }
-
-      if (!baseResume) {
-        baseResume = {
-          name: file ? file.name.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ") : "Candidate",
-          title: result?.careerPath?.topRole || result?.targetRole || "Professional",
-          contact: { email: "", phone: "", location: "" },
-          summary: result?.summary || rawText.slice(0, 280),
-          experience: [
-            {
-              id: "exp_1",
-              company: "Primary Experience",
-              position: result?.careerPath?.topRole || result?.targetRole || "Specialist",
-              duration: "Current",
-              bulletPoints: (result?.bulletPointAnalysis || [])
-                .slice(0, 4)
-                .map((b: any) => b?.improved || b?.original)
-                .filter(Boolean),
-            },
-          ],
-          education: [],
-          skills: {
-            core: result?.foundSkills || [],
-          },
-          estimatedAtsScore: result?.overallScore || 75,
-        };
-      }
-
-      const updatedResume = entries.reduce(
-        (acc, entry) => applyPatchToSnapshot(acc, entry.patch),
-        baseResume
-      );
-      const updatedPlainText = serializeResumeDataToText(updatedResume);
-
-      let nextFormatting = result.atsAnalysis?.formattingScore ?? 75;
-      let nextBulletQuality = result.atsAnalysis?.bulletPointQualityScore ?? 72;
-      let nextKeywordDensity = result.atsAnalysis?.keywordDensity ?? 70;
-      let nextAtsCompatibility = result.atsCompatibility ?? 75;
-      let nextFoundKeywords = result.atsAnalysis?.jobKeywordsFound || [];
-      let nextMissingKeywords = result.atsAnalysis?.jobKeywordsMissing || [];
-      let nextOverallScore = result.overallScore;
-
-      try {
-        const rescoreRes = await fetch("/api/ats-analyze-text", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            resumeText: updatedPlainText,
-            jobDescription,
-            fileName: file?.name || "Draft_Resume.pdf",
-          }),
-        });
-        if (rescoreRes.ok) {
-          const scoreData = await rescoreRes.json();
-          if (typeof scoreData.formattingScore === "number") {
-            nextFormatting = scoreData.formattingScore;
-          }
-          if (typeof scoreData.bulletPointQualityScore === "number") {
-            nextBulletQuality = scoreData.bulletPointQualityScore;
-          }
-          if (typeof scoreData.keywordDensity === "number") {
-            nextKeywordDensity = scoreData.keywordDensity;
-          }
-          if (typeof scoreData.overallAtsScore === "number") {
-            nextAtsCompatibility = Math.max(result.atsCompatibility, scoreData.overallAtsScore);
-          }
-          if (Array.isArray(scoreData.jobKeywordsFound) && scoreData.jobKeywordsFound.length > 0) {
-            nextFoundKeywords = Array.from(
-              new Set([...nextFoundKeywords, ...scoreData.jobKeywordsFound])
-            );
-          }
-          if (Array.isArray(scoreData.jobKeywordsMissing)) {
-            nextMissingKeywords = scoreData.jobKeywordsMissing;
-          }
-          const addedSkills = entries.flatMap((e) => e.patch.skillsToAdd || []);
-          if (addedSkills.length > 0) {
-            const addedLower = new Set(addedSkills.map((s) => s.toLowerCase()));
-            nextFoundKeywords = Array.from(new Set([...nextFoundKeywords, ...addedSkills]));
-            nextMissingKeywords = nextMissingKeywords.filter(
-              (k) => !addedLower.has(k.toLowerCase())
-            );
-          }
-          nextOverallScore = Math.min(
-            99,
-            Math.max(
-              result.overallScore,
-              Math.round(
-                nextAtsCompatibility * 0.45 +
-                  nextFormatting * 0.25 +
-                  nextBulletQuality * 0.3
-              )
-            )
-          );
-        }
-      } catch {
-        // Keep conservative local boost if server rescore fails transiently
-        nextOverallScore = Math.min(99, result.overallScore + Math.min(8, entries.length * 2));
-        nextFormatting = Math.min(99, nextFormatting + 4);
-        nextBulletQuality = Math.min(99, nextBulletQuality + 5);
-      }
-
-      const addedSkillTokens = entries.flatMap((e) => e.patch.skillsToAdd || []);
-      const mergedFoundSkills = Array.from(
-        new Set([...(result.foundSkills || []), ...addedSkillTokens, ...nextFoundKeywords])
-      );
-      const mergedFoundLower = new Set(mergedFoundSkills.map((s) => s.toLowerCase()));
-      const updatedMissingSkills = (result.missingSkills || []).filter(
-        (s) => !mergedFoundLower.has(s.toLowerCase())
-      );
-
-      const updatedResult: AnalysisResult = {
-        ...result,
-        overallScore: nextOverallScore,
-        atsCompatibility: nextAtsCompatibility,
-        formattingHealthScore: nextFormatting,
-        summary: updatedResume.summary || result.summary,
-        foundSkills: mergedFoundSkills,
-        missingSkills: updatedMissingSkills,
-        atsAnalysis: {
-          ...result.atsAnalysis,
-          formattingScore: nextFormatting,
-          bulletPointQualityScore: nextBulletQuality,
-          keywordDensity: nextKeywordDensity,
-          jobKeywordsFound: nextFoundKeywords,
-          jobKeywordsMissing: nextMissingKeywords,
-        },
-        atsMetadata: {
-          ...(result.atsMetadata || {}),
-          rawText: updatedPlainText,
-        },
-      };
-
-      const appliedPairKeys = new Set(entries.map((e) => `${e.messageId}::${e.patch.id}`));
-      setBatchUndoSnapshot(undoBaseline);
-      setSharedResumeData(updatedResume);
-      setResult(updatedResult);
-      setSharedChatMessages((prev) =>
-        prev.map((m) => ({
-          ...m,
-          patches: m.patches?.map((p) =>
-            appliedPairKeys.has(`${m.id}::${p.id}`) ? { ...p, applied: true } : p
-          ),
-        }))
-      );
-      setSnapshotToast(
-        `Applied ${entries.length} ATS patches · Score updated to ${nextOverallScore}%`
-      );
-      setTimeout(() => setSnapshotToast(null), 3500);
-    } finally {
-      setIsBatchApplyingPatches(false);
-    }
-  };
-
-  const handleUndoBatchFromDrawer = () => {
-    if (!batchUndoSnapshot) return;
-    setSharedResumeData(batchUndoSnapshot.resumeData);
-    if (batchUndoSnapshot.result) {
-      setResult(batchUndoSnapshot.result);
-    }
-    setSharedChatMessages(batchUndoSnapshot.chatMessages);
-    setBatchUndoSnapshot(null);
-    setSnapshotToast("Reverted batch ATS optimization");
-    setTimeout(() => setSnapshotToast(null), 3000);
   };
 
   const [isExecutiveMode, setIsExecutiveMode] = useState(false);
@@ -868,7 +675,7 @@ export default function App() {
     setStickyNotes([]);
     setHighlights([]);
     setPageSummaries({});
-    setBatchUndoSnapshot(null);
+    resetBatchPatchState();
     setError(null);
     setSharedResumeData(null);
     setSharedChatMessages(createInitialCopilotMessages());
