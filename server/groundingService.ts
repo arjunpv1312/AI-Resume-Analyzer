@@ -1,4 +1,8 @@
-import { verifyPublicUrlWithDns } from "./ssrfGuard";
+import {
+  verifyPublicUrlWithDns,
+  safeExternalFetch,
+  readBoundedResponseJson,
+} from "./ssrfGuard";
 import {
   GROUNDING_BOUNDARY_SYSTEM_INSTRUCTION,
   URL_CONTEXT_BOUNDARY_SYSTEM_INSTRUCTION,
@@ -108,22 +112,29 @@ export async function verifyPublicPortfolioOrGithub(
         Accept: "application/vnd.github+json",
         "User-Agent": "aistudio-build",
       };
-      const [userRes, reposRes] = await Promise.all([
-        fetch(`https://api.github.com/users/${encodeURIComponent(parsed.githubHandle)}`, {
+      const [userFetch, reposFetch] = await Promise.all([
+        safeExternalFetch(`https://api.github.com/users/${encodeURIComponent(parsed.githubHandle)}`, {
           headers: ghHeaders,
-          redirect: "error",
-          signal: AbortSignal.timeout(4500),
+          timeoutMs: 4500,
+          allowedHosts: ["api.github.com"],
         }),
-        fetch(`https://api.github.com/users/${encodeURIComponent(parsed.githubHandle)}/repos?sort=updated&per_page=8`, {
-          headers: ghHeaders,
-          redirect: "error",
-          signal: AbortSignal.timeout(4500),
-        }),
+        safeExternalFetch(
+          `https://api.github.com/users/${encodeURIComponent(parsed.githubHandle)}/repos?sort=updated&per_page=8`,
+          {
+            headers: ghHeaders,
+            timeoutMs: 4500,
+            allowedHosts: ["api.github.com"],
+          }
+        ),
       ]);
+      const userRes = userFetch.response;
+      const reposRes = reposFetch.response;
 
       if (userRes.ok) {
-        const userJson: any = await userRes.json();
-        const reposJson: any[] = reposRes.ok ? await reposRes.json() : [];
+        const userJson: any = await readBoundedResponseJson(userRes, 256 * 1024);
+        const reposJson: any[] = reposRes.ok
+          ? await readBoundedResponseJson<any[]>(reposRes, 384 * 1024)
+          : [];
         const langCounts = new Map<string, number>();
         const repoNames: string[] = [];
         const repoCorpusTokens: string[] = [];

@@ -16,6 +16,11 @@ import {
   parseSafePublicProfileUrl,
   verifyPublicUrlWithDns,
   validateSafeGroundingUri,
+  safeExternalFetch,
+  readBoundedResponseJson,
+  ExternalFetchBlockedError,
+  ExternalFetchSizeError,
+  ExternalFetchTimeoutError,
 } from "../server/ssrfGuard";
 import {
   buildHelmetConfig,
@@ -2105,6 +2110,136 @@ async function runSuite() {
     assert.ok(!merged.missingSkills.includes("Terraform"));
     assert.deepEqual(merged.atsAnalysis.jobKeywordsMissing, ["Docker"]);
     assert.equal(merged.atsMetadata?.rawText, "TypeScript Terraform Kubernetes");
+  });
+
+  await testCase("Security/SafeExternalFetch", "safeExternalFetch and readBoundedResponseJson enforce DNS preflight, host allowlist, redirect blocking, byte caps, and timeouts", async () => {
+    // 1. Private/metadata DNS resolution blocks before fetchFn ever fires
+    let fetchCalled = false;
+    await assert.rejects(
+      () =>
+        safeExternalFetch("https://api.github.com/users/octocat", {
+          lookupFn: async () => [{ address: "169.254.169.254", family: 4 }],
+          fetchFn: async () => {
+            fetchCalled = true;
+            return new Response("{}");
+          },
+        }),
+      (err: unknown) =>
+        err instanceof ExternalFetchBlockedError && err.reason === "ssrf_blocked_dns"
+    );
+    assert.equal(fetchCalled, false, "fetchFn must not run when DNS resolves to restricted IP");
+
+    // 2. Host allowlist mismatch blocks before fetchFn fires
+    await assert.rejects(
+      () =>
+        safeExternalFetch("https://untrusted.example.com/data", {
+          allowedHosts: ["api.github.com"],
+          lookupFn: async () => [{ address: "93.184.216.34", family: 4 }],
+          fetchFn: async () => {
+            fetchCalled = true;
+            return new Response("{}");
+          },
+        }),
+      (err: unknown) =>
+        err instanceof ExternalFetchBlockedError && err.reason === "disallowed_host"
+    );
+    assert.equal(fetchCalled, false);
+
+    // 3. Valid public host passes with redirect: "error" & reads bounded JSON cleanly
+    let seenRedirectMode: RequestRedirect | undefined;
+    const validFetch = await safeExternalFetch("https://api.github.com/users/octocat", {
+      allowedHosts: ["api.github.com"],
+      lookupFn: async () => [{ address: "140.82.121.6", family: 4 }],
+      fetchFn: async (_input, init) => {
+        seenRedirectMode = init?.redirect;
+        return new Response(JSON.stringify({ login: "octocat", public_repos: 8 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    });
+    assert.equal(seenRedirectMode, "error");
+    assert.deepEqual(validFetch.resolvedIps, ["140.82.121.6"]);
+    const parsedJson = await readBoundedResponseJson<{ login: string; public_repos: number }>(
+      validFetch.response,
+      1024
+    );
+    assert.equal(parsedJson.login, "octocat");
+    assert.equal(parsedJson.public_repos, 8);
+
+    // 4. Oversized Content-Length header triggers ExternalFetchSizeError
+    const oversizedHeaderRes = new Response("{}", {
+      status: 200,
+      headers: { "Content-Length": "999999" },
+    });
+    await assert.rejects(
+      () => readBoundedResponseJson(oversizedHeaderRes, 1024),
+      (err: unknown) => err instanceof ExternalFetchSizeError && err.maxBytes === 1024
+    );
+
+    // 5. Oversized streamed body without Content-Length cancels stream & rejects with ExternalFetchSizeError
+    let streamCancelled = false;
+    let chunkIndex = 0;
+    const oversizedStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunkIndex += 1;
+        controller.enqueue(new Uint8Array(600).fill(97));
+        if (chunkIndex >= 4) {
+          controller.close();
+        }
+      },
+      cancel() {
+        streamCancelled = true;
+      },
+    });
+    const streamedRes = new Response(oversizedStream, { status: 200 });
+    await assert.rejects(
+      () => readBoundedResponseJson(streamedRes, 1000),
+      (err: unknown) => err instanceof ExternalFetchSizeError && err.maxBytes === 1000
+    );
+    assert.equal(streamCancelled, true);
+
+    // 6. Slow hung fetch triggers AbortSignal & ExternalFetchTimeoutError (504 UPSTREAM_TIMEOUT)
+    let sawAbort = false;
+    await assert.rejects(
+      () =>
+        safeExternalFetch("https://api.linkedin.com/v2/userinfo", {
+          allowedHosts: ["api.linkedin.com"],
+          timeoutMs: 35,
+          lookupFn: async () => [{ address: "108.174.10.10", family: 4 }],
+          fetchFn: (_input, init) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener(
+                "abort",
+                () => {
+                  sawAbort = true;
+                  reject(init.signal?.reason || new DOMException("Aborted", "AbortError"));
+                },
+                { once: true }
+              );
+            }),
+        }),
+      (err: unknown) =>
+        err instanceof ExternalFetchTimeoutError &&
+        err.statusCode === 504 &&
+        err.code === "UPSTREAM_TIMEOUT"
+    );
+    assert.equal(sawAbort, true);
+
+    // 7. Redirect rejection from fetch maps cleanly to ExternalFetchBlockedError
+    await assert.rejects(
+      () =>
+        safeExternalFetch("https://api.github.com/users/octocat", {
+          lookupFn: async () => [{ address: "140.82.121.6", family: 4 }],
+          fetchFn: async () => {
+            const err: any = new TypeError("fetch failed");
+            err.cause = new Error("unexpected redirect");
+            throw err;
+          },
+        }),
+      (err: unknown) =>
+        err instanceof ExternalFetchBlockedError && err.reason === "redirect_blocked"
+    );
   });
 
   // =========================================================================

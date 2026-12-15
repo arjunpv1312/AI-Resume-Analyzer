@@ -8,6 +8,7 @@ import {
   executeGeminiPrompt,
 } from "../geminiClient";
 import { verifyPublicPortfolioOrGithub } from "../groundingService";
+import { safeExternalFetch, readBoundedResponseJson } from "../ssrfGuard";
 
 // Strict XML/SVG entity escaper
 export function escapeXml(raw: unknown): string {
@@ -148,17 +149,20 @@ export function createLinkedinRouter({
       if (token) {
         try {
           console.log("[LINKEDIN API] Authenticating with provided OAuth access token...");
-          const liResponse = await fetch("https://api.linkedin.com/v2/userinfo", {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              Accept: "application/json",
-            },
-            redirect: "error",
-            signal: AbortSignal.timeout(6000),
-          });
+          const { response: liResponse } = await safeExternalFetch(
+            "https://api.linkedin.com/v2/userinfo",
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: "application/json",
+              },
+              timeoutMs: 6000,
+              allowedHosts: ["api.linkedin.com"],
+            }
+          );
 
           if (liResponse.ok) {
-            const liData: any = await liResponse.json();
+            const liData: any = await readBoundedResponseJson(liResponse, 128 * 1024);
             const fullName =
               liData.name || `${liData.given_name || ""} ${liData.family_name || ""}`.trim();
             const headline =
