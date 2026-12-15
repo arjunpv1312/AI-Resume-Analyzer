@@ -268,14 +268,22 @@ export function createLinkedinRouter({
       });
     } catch (err: any) {
       console.error("LinkedIn Retrieval error:", redactSecrets(err?.message || err));
-      if (err.isAuthError || isAuthOrKeyError(err)) {
+      if (err?.isTimeoutError || err?.statusCode === 504) {
+        return res.status(504).json({
+          error: "Profile retrieval timed out. Please retry in a moment.",
+          code: "UPSTREAM_TIMEOUT",
+        });
+      }
+      if (err?.isAuthError || isAuthOrKeyError(err)) {
         return res.status(503).json({
           error:
             "Profile retrieval service is temporarily unavailable. Please try again in a moment.",
+          code: "SERVICE_UNAVAILABLE",
         });
       }
       return res.status(500).json({
         error: "Failed to retrieve LinkedIn data. Please check the URL or try again.",
+        code: "INTERNAL_ERROR",
       });
     }
   });

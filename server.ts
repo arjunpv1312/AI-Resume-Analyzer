@@ -16,6 +16,7 @@ import {
 import {
   buildHelmetConfig,
   createApiOriginGuardMiddleware,
+  normalizeApiErrorEnvelope,
   sanitizeRequestLogPath,
 } from "./server/securityMiddleware";
 import { resolveUploadKind } from "./server/uploadValidator";
@@ -85,7 +86,7 @@ async function startServer() {
       message: "Too many profile verification attempts. Please wait a moment before retrying.",
     });
 
-    // Global Security Headers & Body Parsers
+    // Global Security Headers
     const isProduction = process.env.NODE_ENV === "production";
     app.use(helmet(buildHelmetConfig(isProduction)));
     app.use((_req, res, next) => {
@@ -95,35 +96,8 @@ async function startServer() {
       );
       next();
     });
-    app.use(express.json({ limit: "2mb" }));
-    app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 
-    // Origin Guard, Global Token Bucket & Prototype Pollution / Query Operator Filter
-    const apiOriginGuard = createApiOriginGuardMiddleware(process.env.APP_URL);
-    app.use("/api/", (req, res, next) => {
-      return apiOriginGuard(req, res, () => {
-        return limiter(req, res, () => {
-          if (
-            req.method !== "GET" &&
-            req.method !== "HEAD" &&
-            req.is("application/json") &&
-            req.body !== undefined &&
-            (req.body === null || typeof req.body !== "object" || Array.isArray(req.body))
-          ) {
-            return res.status(400).json({ error: "Request body must be a JSON object." });
-          }
-          if (
-            hasDangerousObjectStructure(req.body) ||
-            hasDangerousObjectStructure(req.query)
-          ) {
-            return res.status(400).json({ error: "Invalid payload structure detected." });
-          }
-          return next();
-        });
-      });
-    });
-
-    // Correlation ID & Anonymized API Request Logger (strips query strings & CRLF bytes to avoid token/PII leakage)
+    // Correlation ID & Anonymized API Request Logger (must run BEFORE parsers/guards so 400/403/413/429 responses get X-Request-Id)
     app.use((req: any, res, next) => {
       const timestamp = new Date().toISOString();
       const incomingId =
@@ -144,13 +118,54 @@ async function startServer() {
       next();
     });
 
-    // Intercept all JSON responses to ensure no sensitive credentials or keys are ever returned to clients
-    app.use((_req, res, next) => {
+    // Intercept all JSON responses to enforce secret redaction + consistent { error, code, requestId } error envelopes
+    app.use((req: any, res, next) => {
       const originalJson = res.json.bind(res);
       res.json = (body: any) => {
-        return originalJson(redactSecrets(body));
+        const redacted = redactSecrets(body);
+        const statusCode = res.statusCode || 200;
+        const normalized =
+          statusCode >= 400
+            ? normalizeApiErrorEnvelope(redacted, statusCode, req.requestId)
+            : redacted;
+        return originalJson(normalized);
       };
       next();
+    });
+
+    // Body Parsers
+    app.use(express.json({ limit: "2mb" }));
+    app.use(express.urlencoded({ extended: true, limit: "2mb" }));
+
+    // Origin Guard, Global Token Bucket & Prototype Pollution / Query Operator Filter
+    const apiOriginGuard = createApiOriginGuardMiddleware(process.env.APP_URL);
+    app.use("/api/", (req, res, next) => {
+      return apiOriginGuard(req, res, () => {
+        return limiter(req, res, () => {
+          if (
+            req.method !== "GET" &&
+            req.method !== "HEAD" &&
+            req.is("application/json") &&
+            req.body !== undefined &&
+            (req.body === null || typeof req.body !== "object" || Array.isArray(req.body))
+          ) {
+            return res.status(400).json({
+              error: "Request body must be a JSON object.",
+              code: "INVALID_JSON_OBJECT",
+            });
+          }
+          if (
+            hasDangerousObjectStructure(req.body) ||
+            hasDangerousObjectStructure(req.query)
+          ) {
+            return res.status(400).json({
+              error: "Invalid payload structure detected.",
+              code: "INVALID_PAYLOAD_STRUCTURE",
+            });
+          }
+          return next();
+        });
+      });
     });
 
     const ocrLimiter = new OcrConcurrencyLimiter();
@@ -189,22 +204,28 @@ async function startServer() {
       if (err?.type === "entity.too.large" || err?.status === 413) {
         return res.status(413).json({
           error: "Request payload exceeds the maximum allowed size (2MB).",
+          code: "PAYLOAD_TOO_LARGE",
         });
       }
       if (err?.type === "entity.parse.failed" || err?.status === 400) {
         return res.status(400).json({
           error: "Malformed request payload.",
+          code: "MALFORMED_JSON",
         });
       }
       console.error(`${reqTag}Unhandled internal error:`, redactSecrets(err?.message || err));
       return res.status(500).json({
         error: "An unexpected internal error occurred.",
+        code: "INTERNAL_ERROR",
       });
     });
 
     // Return JSON 404 for unknown /api/* paths instead of falling through to SPA HTML
     app.all("/api/*", (_req, res) => {
-      return res.status(404).json({ error: "API endpoint not found." });
+      return res.status(404).json({
+        error: "API endpoint not found.",
+        code: "ENDPOINT_NOT_FOUND",
+      });
     });
 
     // Vite middleware for development

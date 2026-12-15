@@ -99,6 +99,7 @@ export function createTokenBucketMiddleware(options: TokenBucketOptions) {
 
       return res.status(429).json({
         error: message,
+        code: "RATE_LIMIT_EXCEEDED",
         retryAfterSeconds,
       });
     }

@@ -839,6 +839,7 @@ Return strictly a valid JSON object (no markdown fences, no commentary outside J
           typeof err?.message === "string" && status !== 500
             ? err.message
             : "Failed to calculate Year-over-Year skill growth via Google Search grounding.",
+        ...(typeof err?.code === "string" && status !== 500 ? { code: err.code } : {}),
       });
     }
   });

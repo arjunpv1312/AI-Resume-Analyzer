@@ -119,6 +119,74 @@ export function isAllowedApiOrigin(
   return allowedHosts.has(candidateHost);
 }
 
+export function defaultErrorCodeForStatus(statusCode: number): string {
+  switch (statusCode) {
+    case 400:
+      return "BAD_REQUEST";
+    case 401:
+      return "UNAUTHORIZED";
+    case 403:
+      return "FORBIDDEN";
+    case 404:
+      return "NOT_FOUND";
+    case 413:
+      return "PAYLOAD_TOO_LARGE";
+    case 415:
+      return "UNSUPPORTED_MEDIA_TYPE";
+    case 429:
+      return "RATE_LIMITED";
+    case 502:
+      return "BAD_GATEWAY";
+    case 503:
+      return "SERVICE_UNAVAILABLE";
+    case 504:
+      return "UPSTREAM_TIMEOUT";
+    default:
+      return "INTERNAL_ERROR";
+  }
+}
+
+export function normalizeApiErrorEnvelope(
+  body: unknown,
+  statusCode: number,
+  requestId?: string
+): Record<string, any> | unknown {
+  if (statusCode < 400) return body;
+
+  const fallbackCode = defaultErrorCodeForStatus(statusCode);
+  const cleanRequestId =
+    typeof requestId === "string" && requestId.trim() ? requestId.trim() : undefined;
+
+  if (body !== null && typeof body === "object" && !Array.isArray(body)) {
+    const record = body as Record<string, any>;
+    const errorMsg =
+      typeof record.error === "string" && record.error.trim()
+        ? record.error
+        : typeof record.message === "string" && record.message.trim()
+          ? record.message
+          : "Request failed.";
+    const code =
+      typeof record.code === "string" && record.code.trim()
+        ? record.code.trim()
+        : fallbackCode;
+
+    return {
+      ...record,
+      error: errorMsg,
+      code,
+      ...(cleanRequestId || record.requestId
+        ? { requestId: record.requestId || cleanRequestId }
+        : {}),
+    };
+  }
+
+  return {
+    error: typeof body === "string" && body.trim() ? body.trim() : "Request failed.",
+    code: fallbackCode,
+    ...(cleanRequestId ? { requestId: cleanRequestId } : {}),
+  };
+}
+
 export function createApiOriginGuardMiddleware(appUrl?: string) {
   return (req: Request, res: Response, next: NextFunction) => {
     const method = req.method.toUpperCase();
@@ -128,6 +196,7 @@ export function createApiOriginGuardMiddleware(appUrl?: string) {
     if (!isAllowedApiOrigin(req.headers, appUrl)) {
       return res.status(403).json({
         error: "Cross-origin request rejected.",
+        code: "ORIGIN_FORBIDDEN",
       });
     }
     return next();

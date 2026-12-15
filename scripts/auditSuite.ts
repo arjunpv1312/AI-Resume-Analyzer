@@ -19,7 +19,9 @@ import {
 } from "../server/ssrfGuard";
 import {
   buildHelmetConfig,
+  defaultErrorCodeForStatus,
   isAllowedApiOrigin,
+  normalizeApiErrorEnvelope,
   sanitizeRequestLogPath,
 } from "../server/securityMiddleware";
 import { runCareerMonteCarloSimulation } from "../src/utils/monteCarloClient";
@@ -1856,6 +1858,89 @@ async function runSuite() {
     const csv = buildAnalysisCsvContent(mockResult);
     assert.ok(csv.includes('"\'=HYPERLINK(""http://evil"",""VP"")"'));
     assert.ok(csv.includes('"Gap: Kubernetes, EKS",high'));
+  });
+
+  await testCase("API/ErrorEnvelopes", "All error guards, parsers, and routes emit consistent { error, code, requestId } JSON envelopes matching X-Request-Id", async () => {
+    // Unit verification of helper defaults & preservation of additive fields
+    assert.equal(defaultErrorCodeForStatus(404), "NOT_FOUND");
+    assert.equal(defaultErrorCodeForStatus(504), "UPSTREAM_TIMEOUT");
+    assert.deepEqual(normalizeApiErrorEnvelope({ ok: true }, 200, "req-123456"), { ok: true });
+    assert.deepEqual(
+      normalizeApiErrorEnvelope({ error: "Rate limit hit", retryAfterSeconds: 12 }, 429, "req-123456"),
+      {
+        error: "Rate limit hit",
+        code: "RATE_LIMITED",
+        retryAfterSeconds: 12,
+        requestId: "req-123456",
+      }
+    );
+
+    // 1. Unknown API route -> 404 ENDPOINT_NOT_FOUND + matching X-Request-Id
+    const res404 = await httpJson("/api/does-not-exist-check", {
+      headers: { "X-Request-Id": "audit_err_404_check" },
+    });
+    assert.equal(res404.status, 404);
+    assert.equal(res404.headers.get("x-request-id"), "audit_err_404_check");
+    assert.equal(res404.json?.code, "ENDPOINT_NOT_FOUND");
+    assert.equal(res404.json?.requestId, "audit_err_404_check");
+    assert.ok(typeof res404.json?.error === "string" && res404.json.error.length > 0);
+
+    // 2. Cross-origin guard -> 403 ORIGIN_FORBIDDEN + X-Request-Id (previously un-tagged!)
+    const res403 = await httpJson("/api/ats-analyze-text", {
+      method: "POST",
+      headers: {
+        Origin: "https://evil.example.com",
+        "Content-Type": "application/json",
+        "X-Request-Id": "audit_err_403_check",
+      },
+      body: JSON.stringify({ resumeText: "test" }),
+    });
+    assert.equal(res403.status, 403);
+    assert.equal(res403.headers.get("x-request-id"), "audit_err_403_check");
+    assert.equal(res403.json?.code, "ORIGIN_FORBIDDEN");
+    assert.equal(res403.json?.requestId, "audit_err_403_check");
+
+    // 3. Malformed JSON syntax -> 400 MALFORMED_JSON + X-Request-Id
+    const resMalformed = await httpJson("/api/ats-analyze-text", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Request-Id": "audit_err_json_check",
+      },
+      body: "{bad-json",
+    });
+    assert.equal(resMalformed.status, 400);
+    assert.equal(resMalformed.headers.get("x-request-id"), "audit_err_json_check");
+    assert.equal(resMalformed.json?.code, "MALFORMED_JSON");
+    assert.equal(resMalformed.json?.requestId, "audit_err_json_check");
+
+    // 4. Non-object JSON body -> 400 INVALID_JSON_OBJECT + X-Request-Id
+    const resArr = await httpJson("/api/ats-analyze-text", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Request-Id": "audit_err_arr_check",
+      },
+      body: "[]",
+    });
+    assert.equal(resArr.status, 400);
+    assert.equal(resArr.headers.get("x-request-id"), "audit_err_arr_check");
+    assert.equal(resArr.json?.code, "INVALID_JSON_OBJECT");
+    assert.equal(resArr.json?.requestId, "audit_err_arr_check");
+
+    // 5. Route-level 400 validation -> auto-enriched BAD_REQUEST + requestId
+    const resRoute400 = await httpJson("/api/ats-analyze-text", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Request-Id": "audit_err_route_check",
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(resRoute400.status, 400);
+    assert.equal(resRoute400.headers.get("x-request-id"), "audit_err_route_check");
+    assert.equal(resRoute400.json?.code, "BAD_REQUEST");
+    assert.equal(resRoute400.json?.requestId, "audit_err_route_check");
   });
 
   // =========================================================================

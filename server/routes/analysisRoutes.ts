@@ -58,14 +58,16 @@ export function createAnalysisRouter({
       upload.single("resume")(req, res, (err) => {
         if (err instanceof multer.MulterError) {
           console.error(`[MulterError] ${err.code}: ${err.message}`);
-          return res
-            .status(400)
-            .json({ error: `File upload error: ${err.message}` });
+          return res.status(400).json({
+            error: `File upload error: ${err.message}`,
+            code: `UPLOAD_${err.code}`,
+          });
         } else if (err) {
           console.warn(`[UploadValidation]`, err?.message || err);
-          return res
-            .status(400)
-            .json({ error: err?.message || "Invalid file upload." });
+          return res.status(400).json({
+            error: err?.message || "Invalid file upload.",
+            code: "INVALID_UPLOAD",
+          });
         }
         next();
       });
@@ -80,7 +82,7 @@ export function createAnalysisRouter({
         const file = req.file;
         if (!file) {
           console.warn(`[${requestId}] No file uploaded`);
-          return res.status(400).json({ error: "No file uploaded" });
+          return res.status(400).json({ error: "No file uploaded", code: "MISSING_FILE" });
         }
 
         const validation = validateUploadedFileBuffer(
@@ -95,6 +97,7 @@ export function createAnalysisRouter({
           return res.status(400).json({
             error:
               "Uploaded file signature does not match an accepted PDF, DOCX, TXT, MD, or image document.",
+            code: "INVALID_FILE_SIGNATURE",
           });
         }
 
@@ -192,20 +195,30 @@ export function createAnalysisRouter({
         } catch (err: any) {
           if (err instanceof DocumentResourceLimitError) {
             console.warn(`[${requestId}] Document resource guard triggered: ${err.message}`);
-            return res.status(400).json({ error: err.message });
+            return res.status(400).json({
+              error: err.message,
+              code: "RESOURCE_LIMIT_EXCEEDED",
+            });
           }
           if (err instanceof OcrBusyError) {
             console.warn(`[${requestId}] OCR limiter busy: ${err.message}`);
             res.set("Retry-After", String(err.retryAfterSec));
-            return res.status(503).json({ error: err.message });
+            return res.status(503).json({
+              error: err.message,
+              code: "OCR_BUSY",
+            });
           }
           if (err instanceof OcrTimeoutError || err instanceof DocumentParseTimeoutError) {
             console.warn(`[${requestId}] Extraction timeout: ${err.message}`);
-            return res.status(504).json({ error: err.message });
+            return res.status(504).json({
+              error: err.message,
+              code: "EXTRACTION_TIMEOUT",
+            });
           }
           console.error(`[${requestId}] Text extraction error:`, redactSecrets(err?.message || err));
           return res.status(500).json({
             error: "Failed to extract text from file. Please verify the file is not corrupted or password-protected.",
+            code: "EXTRACTION_FAILED",
           });
         }
 
