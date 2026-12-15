@@ -1832,13 +1832,23 @@ async function runSuite() {
       assert.ok(appSrc.includes(`aria-labelledby="studio-tab-${tabId}"`), `Missing tabpanel aria-labelledby for ${tabId}`);
     }
 
-    for (const comp of ["src/components/SessionHistoryDrawer.tsx", "src/components/MissingKeywordHelper.tsx"]) {
+    for (const comp of [
+      "src/components/SessionHistoryDrawer.tsx",
+      "src/components/MissingKeywordHelper.tsx",
+      "src/components/PurgeAndGuideModals.tsx",
+    ]) {
       const compSrc = fs.readFileSync(path.join(repoRoot, comp), "utf-8");
       assert.ok(compSrc.includes('role="dialog"'), `Missing role="dialog" in ${comp}`);
       assert.ok(compSrc.includes('aria-modal="true"'), `Missing aria-modal="true" in ${comp}`);
       assert.ok(compSrc.includes("aria-labelledby="), `Missing aria-labelledby in ${comp}`);
       assert.ok(compSrc.includes('"Escape"'), `Missing Escape-key dismissal in ${comp}`);
     }
+
+    const headerNavSrc = fs.readFileSync(path.join(repoRoot, "src/components/StudioHeaderNav.tsx"), "utf-8");
+    assert.ok(headerNavSrc.includes('aria-haspopup="menu"'), "Missing aria-haspopup=menu in StudioHeaderNav");
+    assert.ok(headerNavSrc.includes('role="menu"'), "Missing role=menu in StudioHeaderNav");
+    assert.ok(headerNavSrc.includes('role="menuitem"'), "Missing role=menuitem in StudioHeaderNav");
+    assert.ok(headerNavSrc.includes('"Escape"'), "Missing Escape-key dismissal for export menu");
   });
 
   await testCase("Unit/HistoryAndCsvExport", "compactHistoryForStorage bounds snapshots and buildAnalysisCsvContent neutralizes formula injection", () => {

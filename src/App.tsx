@@ -1,26 +1,18 @@
 import React, { useState, useCallback, useRef, useEffect, lazy, Suspense } from "react";
 import { useDropzone } from "react-dropzone";
 import {
-  AlertCircle,
   BarChart2,
-  BookOpen,
-  BookmarkPlus,
   Bot,
   BrainCircuit,
   Briefcase,
   Camera,
-  ChevronDown,
-  Download,
   FileText,
   Info,
   Layers,
   Loader2,
-  Moon,
-  Printer,
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  Sun,
   Target,
   Terminal,
   TrendingUp,
@@ -34,6 +26,8 @@ import { useResumeAnalysis } from "./hooks/useResumeAnalysis";
 import { useBatchPatchWorkflow } from "./hooks/useBatchPatchWorkflow";
 import type { AtsResumeData } from "./utils/docxExport";
 import { PanelErrorBoundary } from "./components/AppErrorBoundary";
+import { StudioHeaderNav, ExportMenuDropdown } from "./components/StudioHeaderNav";
+import { PurgeAndGuideModals } from "./components/PurgeAndGuideModals";
 import { normalizeAnalysisResult } from "./utils/normalizeAnalysisResult";
 import { ResumeHealthGauge } from "./components/ResumeHealthGauge";
 import { LandingWorkspace, type PortfolioVerificationState } from "./components/LandingWorkspace";
@@ -108,9 +102,6 @@ const FutureIntelligenceTab = lazy(() =>
 );
 const EngineTraceDrawer = lazy(() =>
   import("./components/EngineTraceDrawer").then((m) => ({ default: m.EngineTraceDrawer }))
-);
-const AtsGuideModal = lazy(() =>
-  import("./components/AtsGuideModal").then((m) => ({ default: m.AtsGuideModal }))
 );
 const SessionHistoryDrawer = lazy(() =>
   import("./components/SessionHistoryDrawer").then((m) => ({ default: m.SessionHistoryDrawer }))
@@ -460,17 +451,6 @@ export default function App() {
   }, [portfolioUrl]);
   const [isLinkedInModalOpen, setIsLinkedInModalOpen] = useState(false);
   const [isPurgePromptOpen, setIsPurgePromptOpen] = useState(false);
-
-  useEffect(() => {
-    if (!isPurgePromptOpen && !isGuideOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (isPurgePromptOpen) setIsPurgePromptOpen(false);
-      if (isGuideOpen) setIsGuideOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isPurgePromptOpen, isGuideOpen]);
   const [pageSummaries, setPageSummaries] = useState<Record<number, string>>({});
   const [stickyNotes, setStickyNotes] = useState<StickyNoteData[]>([]);
   const [highlights, setHighlights] = useState<HighlightData[]>([]);
@@ -747,122 +727,36 @@ export default function App() {
       <div className="bg-gradient-body"></div>
 
       {/* Top Studio Navigation */}
-      <nav className="sticky top-0 z-50 bg-white/95 dark:bg-[#09090b]/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 shadow-sm">
-        <div className="max-w-7xl mx-auto px-6 h-[68px] flex items-center justify-between gap-4">
-          <div
-            onClick={() => {
-              setResult(null);
-              setFile(null);
-            }}
-            className="flex items-center gap-3 cursor-pointer group shrink-0"
-          >
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-violet-700 via-violet-600 to-purple-600 flex items-center justify-center shadow-sm text-white group-hover:scale-105 transition-transform">
-              <Wand2 className="h-4.5 w-4.5" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-base font-black font-display tracking-tight text-zinc-950 dark:text-white leading-tight">
-                Resume Studio
-              </span>
-              <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                ATS & Career Workspace
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2.5 text-xs font-bold text-zinc-600 dark:text-zinc-300">
-            <div className="flex items-center bg-zinc-100 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200 dark:border-zinc-800">
-              <button
-                type="button"
-                onClick={() => setCurrentTheme("canva-light")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  currentTheme === "canva-light"
-                    ? "bg-white text-violet-700 shadow-sm font-extrabold"
-                    : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
-                }`}
-                title="Switch to Light Theme"
-              >
-                <Sun className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Light</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrentTheme("figma-dark")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  currentTheme === "figma-dark"
-                    ? "bg-zinc-950 text-white shadow-sm font-extrabold border border-zinc-800"
-                    : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
-                }`}
-                title="Switch to Dark Theme"
-              >
-                <Moon className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Dark</span>
-              </button>
-            </div>
-
-            {result && (
-              <button
-                type="button"
-                onClick={() => setIsResumeBuilderOpen(true)}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-violet-700 to-purple-700 text-white font-bold text-xs transition-all flex items-center gap-1.5 shadow-sm hover:from-violet-600 hover:to-purple-600 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Wand2 className="h-3.5 w-3.5" />
-                <span>ATS Builder</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setIsGuideOpen(true)}
-              className="px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <BookOpen className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-              <span className="hidden sm:inline">Guide</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsHistoryOpen(!isHistoryOpen)}
-              className="px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Layers className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
-              <span className="tabular-nums">History {history.length > 0 && `(${history.length})`}</span>
-            </button>
-          </div>
-        </div>
-      </nav>
+      <StudioHeaderNav
+        currentTheme={currentTheme}
+        onThemeChange={setCurrentTheme}
+        hasResult={Boolean(result)}
+        historyCount={history.length}
+        isHistoryOpen={isHistoryOpen}
+        onResetWorkspace={() => {
+          setResult(null);
+          setFile(null);
+        }}
+        onOpenBuilder={() => setIsResumeBuilderOpen(true)}
+        onOpenGuide={() => setIsGuideOpen(true)}
+        onToggleHistory={() => setIsHistoryOpen(!isHistoryOpen)}
+      />
 
       <main className="max-w-7xl mx-auto px-6 py-12">
-        {isGuideOpen && (
-          <Suspense fallback={null}>
-            <AtsGuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
-          </Suspense>
-        )}
-
-          {isLinkedInModalOpen && (
-            <div key="linkedin-post-modal" className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/75 backdrop-blur-sm">
-              <div className="max-w-xl w-full bg-white dark:bg-[#111116] rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-10 space-y-6">
-                <div className="flex justify-between items-center">
-                  <h3 className="text-xl font-black text-zinc-950 dark:text-white uppercase tracking-tighter">
-                    LinkedIn Post Content
-                  </h3>
-                  <button
-                    onClick={() => setIsLinkedInModalOpen(false)}
-                    className="text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
-                </div>
-                <div className="p-6 bg-zinc-50 dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 text-sm italic">
-                  {linkedinCopy}
-                </div>
-                <button
-                  onClick={() => copyToClipboard(linkedinCopy)}
-                  className="w-full btn-primary py-4 text-xs"
-                >
-                  {copiedText ? "Copied!" : "Copy to Clipboard"}
-                </button>
-              </div>
-            </div>
-          )}
+        <PurgeAndGuideModals
+          isGuideOpen={isGuideOpen}
+          onCloseGuide={() => setIsGuideOpen(false)}
+          isLinkedInModalOpen={isLinkedInModalOpen}
+          onCloseLinkedInModal={() => setIsLinkedInModalOpen(false)}
+          linkedinCopy={linkedinCopy}
+          copiedText={copiedText}
+          onCopyLinkedInPost={copyToClipboard}
+          isPurgePromptOpen={isPurgePromptOpen}
+          onClosePurgePrompt={() => setIsPurgePromptOpen(false)}
+          onConfirmPurge={purgeSession}
+          isSessionPurged={isSessionPurged}
+          snapshotToast={snapshotToast}
+        />
 
           {/* Connect LinkedIn Profile Modal */}
           {isConnectLinkedInModalOpen && (
@@ -1082,81 +976,6 @@ export default function App() {
             </Suspense>
           )}
 
-          {isPurgePromptOpen && (
-            <div key="purge-prompt-modal" className="fixed inset-0 z-[110] flex items-center justify-center p-6 bg-black/75 backdrop-blur-sm">
-              <div
-                role="dialog"
-                aria-modal="true"
-                aria-label="Confirm Session Data Purge"
-                className="max-w-md w-full bg-white dark:bg-[#111116] rounded-3xl border border-rose-500/35 p-10 space-y-6 shadow-2xl"
-              >
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-rose-500/10 flex items-center justify-center">
-                      <AlertCircle className="h-5 w-5 text-rose-600 dark:text-rose-400" />
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-black text-rose-700 dark:text-rose-400 font-display uppercase tracking-widest">
-                        Confirm Purge
-                      </h3>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setIsPurgePromptOpen(false)}
-                    className="text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-                <p className="text-sm text-zinc-600 dark:text-zinc-300 font-medium leading-relaxed">
-                  Are you sure you want to permanently delete all session data?
-                  This removes your active resume, job description, saved browser
-                  drafts, autosave cache, LinkedIn profile details, and copilot
-                  history from this browser.
-                </p>
-                <div className="grid grid-cols-2 gap-4">
-                  <button
-                    onClick={() => setIsPurgePromptOpen(false)}
-                    className="py-3 px-4 rounded-xl bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white font-bold text-[11px] uppercase tracking-widest transition-colors duration-150 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={purgeSession}
-                    className="py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] uppercase tracking-widest transition-colors duration-150 shadow-sm cursor-pointer"
-                  >
-                    Delete Data
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {isHistoryOpen && (
-            <Suspense fallback={null}>
-              <SessionHistoryDrawer
-                isOpen={isHistoryOpen}
-                onClose={() => setIsHistoryOpen(false)}
-                hasActiveResult={Boolean(result)}
-                history={history}
-                compareIds={compareIds}
-                editingVersionId={editingVersionId}
-                editVersionName={editVersionName}
-                onSetEditingVersionId={setEditingVersionId}
-                onSetEditVersionName={setEditVersionName}
-                onRenameItem={renameHistoryItem}
-                onTakeSnapshot={() => takeSnapshot()}
-                onRestoreVersion={(item) => restoreHistoryVersion(item)}
-                onToggleCompare={toggleCompare}
-                onDeleteItem={deleteFromHistory}
-                onOpenComparisonModal={() => {
-                  setIsComparisonModalOpen(true);
-                  setIsHistoryOpen(false);
-                }}
-              />
-            </Suspense>
-          )}
-
           {compareIds.length >= 2 && !result && (
             <Suspense fallback={<LazyPanelFallback />}>
               <DeltaComparisonOverlay
@@ -1169,26 +988,6 @@ export default function App() {
                 }}
               />
             </Suspense>
-          )}
-
-          {isSessionPurged && (
-            <div
-              key="session-purged-toast"
-              className="fixed top-24 left-1/2 -translate-x-1/2 z-[100] bg-zinc-950 dark:bg-violet-700 text-white border border-violet-500/40 px-8 py-3 rounded-2xl shadow-2xl flex items-center gap-3 font-black uppercase tracking-widest text-xs"
-            >
-              <ShieldCheck className="h-5 w-5 text-violet-300" />
-              Session &amp; Local Drafts Purged
-            </div>
-          )}
-
-          {snapshotToast && (
-            <div
-              key="snapshot-toast"
-              className="fixed bottom-8 right-8 z-[100] bg-zinc-950 text-white border border-violet-500/40 px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-3 font-bold text-xs uppercase tracking-wide"
-            >
-              <BookmarkPlus className="w-5 h-5 text-violet-400 shrink-0" />
-              <span>{snapshotToast}</span>
-            </div>
           )}
 
           {!result ? (
@@ -1439,90 +1238,16 @@ export default function App() {
                     </button>
 
                     {/* Unified Export Menu */}
-                    <div className="relative">
-                      <button
-                        onClick={() => setIsExportMenuOpen(!isExportMenuOpen)}
-                        className="px-4 py-2.5 rounded-xl bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 font-bold text-xs flex items-center gap-2 shadow-sm transition-colors duration-150 cursor-pointer hover:bg-zinc-800 dark:hover:bg-zinc-100 whitespace-nowrap shrink-0"
-                      >
-                        <Download className="w-4 h-4" />
-                        <span>Export</span>
-                        <ChevronDown className="w-3 h-3 ml-0.5" />
-                      </button>
-
-                      {isExportMenuOpen && (
-                        <div className="absolute right-0 mt-2 w-60 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl py-2 z-50">
-                          <button
-                            onClick={() => {
-                              setIsExportMenuOpen(false);
-                              setIsPdfPreviewOpen(true);
-                            }}
-                            className="w-full px-4 py-2.5 text-left text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 flex items-center gap-2.5 cursor-pointer"
-                          >
-                            <Printer className="w-4 h-4 text-purple-700 dark:text-purple-400" />
-                            <div>
-                              <div className="font-bold flex items-center gap-1.5">
-                                <span>PDF Export Preview</span>
-                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-800 dark:text-purple-300 font-extrabold uppercase">Custom</span>
-                              </div>
-                              <div className="text-[10px] text-zinc-400">Toggle sections & print dossier</div>
-                            </div>
-                          </button>
-                          <button
-                            onClick={() => {
-                              setIsExportMenuOpen(false);
-                              handleFullReportPdfPrint();
-                            }}
-                            className="w-full px-4 py-2 text-left text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 flex items-center gap-2.5 cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5 text-zinc-400" />
-                            <div>
-                              <div className="font-medium text-[11px]">Direct PDF Print</div>
-                              <div className="text-[9px] text-zinc-400">High-resolution standard print</div>
-                            </div>
-                          </button>
-                          <button
-                            onClick={async () => {
-                              setIsExportMenuOpen(false);
-                              const { exportFullReportToDocx } = await import("./utils/fullReportExport");
-                              await exportFullReportToDocx(result);
-                            }}
-                            className="w-full px-4 py-2.5 text-left text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 flex items-center gap-2.5 cursor-pointer"
-                          >
-                            <FileText className="w-4 h-4 text-purple-700 dark:text-purple-400" />
-                            <div>
-                              <div className="font-bold">Word Document (.docx)</div>
-                              <div className="text-[10px] text-zinc-400">Editable executive briefing</div>
-                            </div>
-                          </button>
-                          <button
-                            onClick={() => {
-                              setIsExportMenuOpen(false);
-                              exportToExcel();
-                            }}
-                            className="w-full px-4 py-2.5 text-left text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 flex items-center gap-2.5 cursor-pointer"
-                          >
-                            <Download className="w-4 h-4 text-purple-700 dark:text-purple-400" />
-                            <div>
-                              <div className="font-bold">Excel Spreadsheet (.xlsx)</div>
-                              <div className="text-[10px] text-zinc-400">Full audit score matrix</div>
-                            </div>
-                          </button>
-                          <button
-                            onClick={() => {
-                              setIsExportMenuOpen(false);
-                              exportToCSV();
-                            }}
-                            className="w-full px-4 py-2.5 text-left text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 flex items-center gap-2.5 cursor-pointer"
-                          >
-                            <Download className="w-4 h-4 text-zinc-500" />
-                            <div>
-                              <div className="font-bold">CSV Dataset (.csv)</div>
-                              <div className="text-[10px] text-zinc-400">Raw tabular metrics</div>
-                            </div>
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                    <ExportMenuDropdown
+                      isOpen={isExportMenuOpen}
+                      onToggle={() => setIsExportMenuOpen((prev) => !prev)}
+                      onClose={() => setIsExportMenuOpen(false)}
+                      result={result}
+                      onOpenPdfPreview={() => setIsPdfPreviewOpen(true)}
+                      onPrintFullReport={handleFullReportPdfPrint}
+                      onExportExcel={exportToExcel}
+                      onExportCsv={exportToCSV}
+                    />
 
                     <button
                       onClick={() => {
