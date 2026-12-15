@@ -80,6 +80,8 @@ import {
 } from "../server/routes/coachRoutes";
 import { normalizeAnalysisResult } from "../src/utils/normalizeAnalysisResult";
 import { applyPatchToSnapshot } from "../src/utils/resumePatch";
+import { compactHistoryForStorage } from "../src/hooks/useSessionHistory";
+import { escapeCsvCell, buildAnalysisCsvContent } from "../src/hooks/useResumeExports";
 import type { AtsResumeData } from "../src/utils/docxExport";
 import {
   ROLE_PRESETS,
@@ -1772,6 +1774,39 @@ async function runSuite() {
       assert.ok(compSrc.includes("aria-labelledby="), `Missing aria-labelledby in ${comp}`);
       assert.ok(compSrc.includes('"Escape"'), `Missing Escape-key dismissal in ${comp}`);
     }
+  });
+
+  await testCase("Unit/HistoryAndCsvExport", "compactHistoryForStorage bounds snapshots and buildAnalysisCsvContent neutralizes formula injection", () => {
+    const longRaw = "x".repeat(5000);
+    const items = Array.from({ length: 35 }, (_, idx) => ({
+      id: `v_${idx}`,
+      date: "2026-12-14T00:00:00.000Z",
+      fileName: `resume_${idx}.pdf`,
+      result: {
+        ...normalizeAnalysisResult({ overallScore: 85 }),
+        atsMetadata: { fileName: `resume_${idx}.pdf`, rawText: longRaw },
+      },
+    }));
+    const compacted = compactHistoryForStorage(items as any);
+    assert.equal(compacted.length, 30);
+    assert.equal(compacted[0].resumeTextSnapshot?.length, 3500);
+    assert.equal(compacted[0].result.atsMetadata?.rawText, undefined);
+
+    assert.equal(escapeCsvCell("=CMD('calc')"), "'=CMD('calc')");
+    assert.equal(escapeCsvCell("+1+1"), "'+1+1");
+    assert.equal(escapeCsvCell("@SUM(A1)"), "'@SUM(A1)");
+    assert.equal(escapeCsvCell('Staff, "Lead"'), '"Staff, ""Lead"""');
+
+    const mockResult = normalizeAnalysisResult({
+      overallScore: 91,
+      atsCompatibility: 89,
+      skillsMatch: 87,
+      careerPath: { topRole: "=HYPERLINK(\"http://evil\",\"VP\")" },
+      skillGapReport: [{ skill: "Kubernetes, EKS", importance: "high", tip: "Add EKS", category: "cloud" }],
+    });
+    const csv = buildAnalysisCsvContent(mockResult);
+    assert.ok(csv.includes('"\'=HYPERLINK(""http://evil"",""VP"")"'));
+    assert.ok(csv.includes('"Gap: Kubernetes, EKS",high'));
   });
 
   // =========================================================================

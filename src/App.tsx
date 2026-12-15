@@ -1,6 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect, lazy, Suspense } from "react";
 import { useDropzone } from "react-dropzone";
-import { useReactToPrint } from "react-to-print";
 import DOMPurify from "dompurify";
 import {
   AlertCircle,
@@ -31,6 +30,8 @@ import {
   Zap,
 } from "lucide-react";
 import { serializeResumeDataToText } from "./hooks/useAtsScoreEngine";
+import { useSessionHistory } from "./hooks/useSessionHistory";
+import { useResumeExports } from "./hooks/useResumeExports";
 import type { AtsResumeData } from "./utils/docxExport";
 import { applyPatchToSnapshot } from "./utils/resumePatch";
 import { PanelErrorBoundary } from "./components/AppErrorBoundary";
@@ -40,7 +41,6 @@ import { LandingWorkspace, type PortfolioVerificationState } from "./components/
 import type { AnalysisHistoryItem } from "./components/SessionHistoryDrawer";
 import type { StickyNoteData, HighlightData } from "./components/PdfAnnotatorPanel";
 import { purgeBrowserSessionStorage } from "./utils/sessionPrivacy";
-import { triggerBlobDownload } from "./utils/fileDownload";
 import {
   AnalysisResult,
   AtsChatMessage,
@@ -141,12 +141,7 @@ const createInitialCopilotMessages = (): AtsChatMessage[] => [
 
 export default function App() {
   const printRef = useRef<HTMLDivElement>(null);
-
   const fullReportPrintRef = useRef<HTMLDivElement>(null);
-  const handleFullReportPdfPrint = useReactToPrint({
-    contentRef: fullReportPrintRef,
-    documentTitle: "Executive_Career_Intelligence_Report",
-  });
 
   const [selectedSkillToFrame, setSelectedSkillToFrame] = useState<string | null>(null);
 
@@ -183,7 +178,6 @@ export default function App() {
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSessionPurged, setIsSessionPurged] = useState(false);
-  const [history, setHistory] = useState<AnalysisHistoryItem[]>([]);
   const [currentTheme, setCurrentTheme] = useState<string>(() => {
     try {
       const saved = localStorage.getItem("resume_analyzer_theme");
@@ -223,7 +217,6 @@ export default function App() {
   const [isTraceDrawerOpen, setIsTraceDrawerOpen] = useState(false);
   const [clientTraces, setClientTraces] = useState<EngineTraceEntry[]>([]);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
-  const [compareIds, setCompareIds] = useState<string[]>([]);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
 
@@ -259,39 +252,6 @@ export default function App() {
   const [linkedInTrustScore, setLinkedInTrustScore] = useState<number | null>(null);
   const [linkedInTrustReport, setLinkedInTrustReport] = useState<any | null>(null);
   const [isVerifyingLinkedInTrust, setIsVerifyingLinkedInTrust] = useState(false);
-  const [isDownloadingNetworkDossier, setIsDownloadingNetworkDossier] = useState(false);
-  const [networkDossierSuccess, setNetworkDossierSuccess] = useState(false);
-
-  const handleDownloadNetworkDossier = async () => {
-    if (isDownloadingNetworkDossier) return;
-    setIsDownloadingNetworkDossier(true);
-    try {
-      const candidateName =
-        linkedInTrustReport?.candidateName ||
-        (file ? file.name.replace(/\.[^/.]+$/, "") : "Executive Candidate");
-      const { downloadNetworkDossierPdf } = await import("./utils/networkDossierPdf");
-      await downloadNetworkDossierPdf({
-        candidateName,
-        targetRole: result?.careerPath?.topRole || "Executive Leadership",
-        linkedinUrl,
-        credibilityScore: linkedInTrustScore,
-        credibilityTier: linkedInTrustReport?.credibilityTier,
-        trustFactors: linkedInTrustReport?.trustFactors,
-        verificationSummary: linkedInTrustReport?.verificationSummary,
-        linkedinComparison: result?.linkedinComparison,
-        overallAtsScore: result?.overallScore,
-      });
-      setNetworkDossierSuccess(true);
-      setTimeout(() => setNetworkDossierSuccess(false), 2500);
-    } catch (err: any) {
-      console.error("Failed to generate LinkedIn Network PDF dossier:", err);
-      setError(
-        err?.message || "Unable to generate the network PDF dossier. Please retry."
-      );
-    } finally {
-      setIsDownloadingNetworkDossier(false);
-    }
-  };
 
   // Skill visualization mode (clean cloud default, optional D3 force network)
   const [skillVisualizationMode, setSkillVisualizationMode] = useState<"network" | "cloud">("cloud");
@@ -532,10 +492,62 @@ export default function App() {
   const [pageSummaries, setPageSummaries] = useState<Record<number, string>>({});
   const [stickyNotes, setStickyNotes] = useState<StickyNoteData[]>([]);
   const [highlights, setHighlights] = useState<HighlightData[]>([]);
-  const [activeVersionId, setActiveVersionId] = useState<string | null>(null);
+  const [snapshotToast, setSnapshotToast] = useState<string | null>(null);
   const [isResumeBuilderOpen, setIsResumeBuilderOpen] = useState(false);
   const [isCopilotDrawerOpen, setIsCopilotDrawerOpen] = useState(false);
   const [sharedResumeData, setSharedResumeData] = useState<AtsResumeData | null>(null);
+
+  const {
+    history,
+    activeVersionId,
+    compareIds,
+    setCompareIds,
+    editingVersionId,
+    editVersionName,
+    setEditingVersionId,
+    setEditVersionName,
+    renameHistoryItem,
+    saveToHistory,
+    restoreHistoryVersion,
+    switchActiveVersion,
+    takeSnapshot,
+    deleteFromHistory,
+    toggleCompare,
+    resetHistoryState,
+  } = useSessionHistory({
+    result,
+    file,
+    jobDescription,
+    sharedResumeData,
+    stickyNotes,
+    highlights,
+    pageSummaries,
+    setResult,
+    setSharedResumeData,
+    setJobDescription,
+    setStickyNotes,
+    setHighlights,
+    setPageSummaries,
+    setSnapshotToast,
+  });
+
+  const {
+    handleFullReportPdfPrint,
+    isDownloadingNetworkDossier,
+    networkDossierSuccess,
+    handleDownloadNetworkDossier,
+    exportToExcel,
+    exportToCSV,
+    resetExportState,
+  } = useResumeExports({
+    result,
+    file,
+    linkedinUrl,
+    linkedInTrustScore,
+    linkedInTrustReport,
+    fullReportPrintRef,
+    setError,
+  });
   const [sharedChatMessages, setSharedChatMessages] = useState<AtsChatMessage[]>(
     createInitialCopilotMessages
   );
@@ -802,39 +814,12 @@ export default function App() {
   const linkedinCopy = `🚀 Just analyzed my resume with Resume Studio! Clear ATS scoring, skill gap analysis, and actionable bullet fixes. #CareerDevelopment #ResumeTips`;
 
   const [copiedText, setCopiedText] = useState(false);
-  const [editingVersionId, setEditingVersionId] = useState<string | null>(null);
-  const [editVersionName, setEditVersionName] = useState("");
-
-  const renameHistoryItem = (id: string, newName: string) => {
-    const updated = history.map(item => item.id === id ? { ...item, versionName: newName } : item);
-    setHistory(updated);
-    localStorage.setItem("resume_analysis_history", JSON.stringify(updated));
-    setEditingVersionId(null);
-  };
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
     setCopiedText(true);
     setTimeout(() => setCopiedText(false), 2000);
   };
-
-  // Load history from localStorage
-  React.useEffect(() => {
-    const saved = localStorage.getItem("resume_analysis_history");
-    if (saved) {
-      try {
-        if (saved.startsWith("U2FsdGVkX1")) {
-           // Old encrypted data, clear it
-           localStorage.removeItem("resume_analysis_history");
-        } else {
-           setHistory(JSON.parse(saved));
-        }
-      } catch (e) {
-        console.error("Failed to load history", e);
-        localStorage.removeItem("resume_analysis_history");
-      }
-    }
-  }, []);
 
   React.useEffect(() => {
     document.documentElement.setAttribute("data-theme", currentTheme);
@@ -845,201 +830,6 @@ export default function App() {
       // Ignore storage restrictions
     }
   }, [currentTheme]);
-
-  // Auto-save feature every 30 seconds
-  React.useEffect(() => {
-    let interval: NodeJS.Timeout;
-    if (result && file) {
-      interval = setInterval(() => {
-        try {
-          const compactResult = result.atsMetadata?.rawText
-            ? {
-                ...result,
-                atsMetadata: { ...result.atsMetadata, rawText: undefined },
-              }
-            : result;
-          const autoSaveData = {
-            result: compactResult,
-            jobDescription,
-            stickyNotes,
-            highlights,
-            pageSummaries,
-            timestamp: new Date().toISOString(),
-          };
-          localStorage.setItem("resume_analysis_autosave", JSON.stringify(autoSaveData));
-        } catch (storageErr) {
-          console.warn("Auto-save skipped due to storage limit:", storageErr);
-        }
-      }, 30000);
-    }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [result, file, jobDescription, stickyNotes, highlights, pageSummaries]);
-
-  const [snapshotToast, setSnapshotToast] = useState<string | null>(null);
-
-  const persistHistorySafely = (items: AnalysisHistoryItem[]) => {
-    const compacted = items.slice(0, 30).map((item) => {
-      const compactText =
-        item.resumeTextSnapshot ||
-        (item?.result?.atsMetadata?.rawText
-          ? String(item.result.atsMetadata.rawText).slice(0, 3500)
-          : undefined);
-      if (!item?.result?.atsMetadata?.rawText) {
-        return {
-          ...item,
-          resumeTextSnapshot: compactText,
-        };
-      }
-      return {
-        ...item,
-        resumeTextSnapshot: compactText,
-        result: {
-          ...item.result,
-          atsMetadata: { ...item.result.atsMetadata, rawText: undefined },
-        },
-      };
-    });
-    try {
-      localStorage.setItem("resume_analysis_history", JSON.stringify(compacted));
-    } catch {
-      try {
-        localStorage.setItem("resume_analysis_history", JSON.stringify(compacted.slice(0, 8)));
-      } catch {
-        // Ignore if localStorage is completely full
-      }
-    }
-  };
-
-  const saveToHistory = (
-    newResult: AnalysisResult,
-    currentFile: File,
-    jd: string,
-    resumeDataSnap: AtsResumeData | null = null,
-    resumeTextSnap: string = ""
-  ) => {
-    const versionNum = history.length + 1;
-    const rawTextForSnap = (
-      resumeTextSnap ||
-      (resumeDataSnap ? serializeResumeDataToText(resumeDataSnap) : "") ||
-      newResult?.atsMetadata?.rawText ||
-      newResult?.summary ||
-      ""
-    ).slice(0, 3500);
-    const newItem: AnalysisHistoryItem = {
-      id: `v_${Date.now()}_${Math.random().toString(36).substring(7)}`,
-      date: new Date().toISOString(),
-      fileName: currentFile ? currentFile.name : "Resume",
-      versionName: `Draft ${versionNum}`,
-      jobDescription: jd,
-      resumeDataSnapshot: resumeDataSnap ? JSON.parse(JSON.stringify(resumeDataSnap)) : null,
-      resumeTextSnapshot: rawTextForSnap,
-      result: newResult,
-      stickyNotes: JSON.parse(JSON.stringify(stickyNotes)),
-      highlights: JSON.parse(JSON.stringify(highlights)),
-      pageSummaries: JSON.parse(JSON.stringify(pageSummaries)),
-    };
-
-    setHistory((prev) => {
-      const updated = [newItem, ...prev].slice(0, 30);
-      persistHistorySafely(updated);
-      return updated;
-    });
-    setActiveVersionId(newItem.id);
-  };
-
-  const restoreHistoryVersion = (target: AnalysisHistoryItem) => {
-    const restoredNormalized = normalizeAnalysisResult(target.result) as AnalysisResult;
-    if (target.resumeTextSnapshot) {
-      restoredNormalized.atsMetadata = {
-        ...(restoredNormalized.atsMetadata || {}),
-        rawText: target.resumeTextSnapshot,
-      };
-    }
-    setActiveVersionId(target.id);
-    setResult(restoredNormalized);
-    setSharedResumeData(
-      target.resumeDataSnapshot
-        ? JSON.parse(JSON.stringify(target.resumeDataSnapshot))
-        : null
-    );
-    setJobDescription(target.jobDescription || "");
-    setStickyNotes(target.stickyNotes ? JSON.parse(JSON.stringify(target.stickyNotes)) : []);
-    setHighlights(target.highlights ? JSON.parse(JSON.stringify(target.highlights)) : []);
-    setPageSummaries(target.pageSummaries ? JSON.parse(JSON.stringify(target.pageSummaries)) : {});
-    setSnapshotToast(`Switched active draft to "${target.versionName || target.fileName}"`);
-    setTimeout(() => setSnapshotToast(null), 3000);
-  };
-
-  const switchActiveVersion = (id: string) => {
-    if (id === "__new__") {
-      takeSnapshot();
-      return;
-    }
-    const target = history.find((h) => h.id === id);
-    if (target) {
-      restoreHistoryVersion(target);
-    }
-  };
-
-  const takeSnapshot = (customName?: string) => {
-    if (!result) return;
-    const versionNum = history.length + 1;
-    const defaultName = (customName && customName.trim()) || `Draft ${versionNum}`;
-    const currentFileName = file ? file.name : "Resume";
-    const textSnap = (
-      (sharedResumeData ? serializeResumeDataToText(sharedResumeData) : "") ||
-      result?.atsMetadata?.rawText ||
-      result?.summary ||
-      ""
-    ).slice(0, 3500);
-
-    const newItem: AnalysisHistoryItem = {
-      id: `v_${Date.now()}_${Math.random().toString(36).substring(7)}`,
-      date: new Date().toISOString(),
-      fileName: currentFileName,
-      versionName: defaultName,
-      jobDescription: jobDescription,
-      resumeDataSnapshot: sharedResumeData ? JSON.parse(JSON.stringify(sharedResumeData)) : null,
-      resumeTextSnapshot: textSnap,
-      result: result,
-      stickyNotes: JSON.parse(JSON.stringify(stickyNotes)),
-      highlights: JSON.parse(JSON.stringify(highlights)),
-      pageSummaries: JSON.parse(JSON.stringify(pageSummaries)),
-    };
-
-    setHistory((prev) => {
-      const updated = [newItem, ...prev].slice(0, 30);
-      persistHistorySafely(updated);
-      return updated;
-    });
-    setActiveVersionId(newItem.id);
-
-    setSnapshotToast(`Saved "${defaultName}" to session drafts`);
-    setTimeout(() => setSnapshotToast(null), 3500);
-  };
-
-  const deleteFromHistory = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const updated = history.filter((item) => item.id !== id);
-    setHistory(updated);
-    setCompareIds((prev) => prev.filter((cid) => cid !== id));
-    persistHistorySafely(updated);
-  };
-
-  const toggleCompare = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setCompareIds((prev) => {
-      if (prev.includes(id)) {
-        return prev.filter((i) => i !== id);
-      }
-      if (prev.length >= 4) {
-        return [...prev.slice(1), id]; // Shift and add
-      }
-      return [...prev, id];
-    });
-  };
 
   const purgeSession = () => {
     // Abort any in-flight analysis before clearing state so it cannot repopulate purged fields
@@ -1066,9 +856,8 @@ export default function App() {
     setLinkedInTrustReport(null);
     setPortfolioUrl("");
     setPortfolioVerification(null);
-    setHistory([]);
-    setActiveVersionId(null);
-    setCompareIds([]);
+    resetHistoryState();
+    resetExportState();
     setDraftNameInput("");
     setIsSavingDraftInline(false);
     setStickyNotes([]);
@@ -1475,29 +1264,6 @@ export default function App() {
     } finally {
       setIsGeneratingRecDetail(false);
     }
-  };
-
-  const exportToExcel = async () => {
-    if (!result) return;
-    const { exportAnalysisToExcel } = await import("./utils/excelExport");
-    await exportAnalysisToExcel(result);
-  };
-
-  const exportToCSV = () => {
-    if (!result) return;
-    const data = [
-      ["Category", "Value"],
-      ["Overall Intelligence Score", result.overallScore],
-      ["ATS Engine Compatibility", result.atsCompatibility],
-      ["Skill Vector Density", result.skillsMatch],
-      ["Formatting Health", result.atsAnalysis.formattingScore],
-      ["Primary Trajectory", result.careerPath.topRole],
-      ...result.skillGapReport.map((sg) => [`Gap: ${sg.skill}`, sg.importance])
-    ];
-
-    const csvContent = data.map(e => e.join(",")).join("\n");
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    triggerBlobDownload(blob, "Autonomous_Career_Report.csv");
   };
 
   const hasLinkedInConnected = Boolean(
