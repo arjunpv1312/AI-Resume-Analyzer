@@ -25,9 +25,11 @@ import {
 import {
   buildHelmetConfig,
   defaultErrorCodeForStatus,
+  DEFAULT_PAYLOAD_LIMITS,
   isAllowedApiOrigin,
   normalizeApiErrorEnvelope,
   sanitizeRequestLogPath,
+  validatePayloadBounds,
 } from "../server/securityMiddleware";
 import { runCareerMonteCarloSimulation } from "../src/utils/monteCarloClient";
 import { toSafeExternalHref } from "../src/utils/safeUrl";
@@ -2240,6 +2242,101 @@ async function runSuite() {
       (err: unknown) =>
         err instanceof ExternalFetchBlockedError && err.reason === "redirect_blocked"
     );
+  });
+
+  await testCase("Security/PayloadBounds", "validatePayloadBounds and live API reject oversized arrays, strings, key counts, key lengths, and wide fan-out bombs with 400 PAYLOAD_BOUNDS_EXCEEDED", async () => {
+    // 1. Unit checks for all cardinality bounds
+    const okRes = validatePayloadBounds({ resumeText: "Staff Engineer", skills: ["Go", "AWS"] });
+    assert.equal(okRes.ok, true);
+    if (okRes.ok) assert.ok(okRes.nodeCount >= 4);
+
+    const tooManyItems = validatePayloadBounds(
+      { items: Array.from({ length: DEFAULT_PAYLOAD_LIMITS.maxArrayLength + 1 }, (_, i) => i) }
+    );
+    assert.equal(tooManyItems.ok, false);
+    if ("reason" in tooManyItems) {
+      assert.equal(tooManyItems.code, "PAYLOAD_BOUNDS_EXCEEDED");
+      assert.equal(tooManyItems.reason, "max_array_length");
+    }
+
+    const tooLongStr = validatePayloadBounds({
+      resumeText: "a".repeat(DEFAULT_PAYLOAD_LIMITS.maxStringLength + 1),
+    });
+    assert.equal(tooLongStr.ok, false);
+    if ("reason" in tooLongStr) {
+      assert.equal(tooLongStr.code, "PAYLOAD_BOUNDS_EXCEEDED");
+      assert.equal(tooLongStr.reason, "string_too_long");
+    }
+
+    const wideObj: Record<string, number> = {};
+    for (let i = 0; i < DEFAULT_PAYLOAD_LIMITS.maxObjectKeys + 1; i++) wideObj[`k_${i}`] = i;
+    const tooManyKeys = validatePayloadBounds(wideObj);
+    assert.equal(tooManyKeys.ok, false);
+    if ("reason" in tooManyKeys) {
+      assert.equal(tooManyKeys.code, "PAYLOAD_BOUNDS_EXCEEDED");
+      assert.equal(tooManyKeys.reason, "max_object_keys");
+    }
+
+    const longKeyObj: Record<string, string> = {};
+    longKeyObj["x".repeat(DEFAULT_PAYLOAD_LIMITS.maxKeyLength + 1)] = "ok";
+    const tooLongKey = validatePayloadBounds(longKeyObj);
+    assert.equal(tooLongKey.ok, false);
+    if ("reason" in tooLongKey) {
+      assert.equal(tooLongKey.code, "PAYLOAD_BOUNDS_EXCEEDED");
+      assert.equal(tooLongKey.reason, "key_too_long");
+    }
+
+    // Wide shallow tree exceeding custom maxTotalNodes (depth <= 2)
+    const wideTree = Array.from({ length: 10 }, () => Array.from({ length: 15 }, (_, i) => i));
+    const fanoutRes = validatePayloadBounds(wideTree, { maxTotalNodes: 50 });
+    assert.equal(fanoutRes.ok, false);
+    if ("reason" in fanoutRes) {
+      assert.equal(fanoutRes.code, "PAYLOAD_BOUNDS_EXCEEDED");
+      assert.equal(fanoutRes.reason, "max_total_nodes");
+    }
+
+    const dangerKey = validatePayloadBounds({ ok: { $where: "1==1" } });
+    assert.equal(dangerKey.ok, false);
+    if ("reason" in dangerKey) {
+      assert.equal(dangerKey.code, "INVALID_PAYLOAD_STRUCTURE");
+      assert.equal(dangerKey.reason, "dangerous_key");
+    }
+
+    // 2. Live API enforcement on POST /api/ats-analyze-text
+    const arrBombs = await httpJson("/api/ats-analyze-text", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Request-Id": "audit_bounds_arr_400",
+      },
+      body: JSON.stringify({
+        resumeText: "Staff Engineer",
+        extraSkills: Array.from({ length: 450 }, (_, i) => `skill_${i}`),
+      }),
+    });
+    assert.equal(arrBombs.status, 400);
+    assert.equal(arrBombs.json?.code, "PAYLOAD_BOUNDS_EXCEEDED");
+    assert.equal(arrBombs.json?.requestId, "audit_bounds_arr_400");
+
+    const strBomb = await httpJson("/api/ats-analyze-text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        resumeText: "x".repeat(420_000),
+      }),
+    });
+    assert.equal(strBomb.status, 400);
+    assert.equal(strBomb.json?.code, "PAYLOAD_BOUNDS_EXCEEDED");
+
+    const keyBombPayload: Record<string, string> = { resumeText: "Staff Engineer" };
+    for (let i = 0; i < 210; i++) keyBombPayload[`f_${i}`] = "v";
+    const keyBomb = await httpJson("/api/ats-analyze-text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(keyBombPayload),
+    });
+    assert.equal(keyBomb.status, 400);
+    assert.equal(keyBomb.json?.code, "PAYLOAD_BOUNDS_EXCEEDED");
   });
 
   // =========================================================================

@@ -18,37 +18,13 @@ import {
   createApiOriginGuardMiddleware,
   normalizeApiErrorEnvelope,
   sanitizeRequestLogPath,
+  validatePayloadBounds,
 } from "./server/securityMiddleware";
 import { resolveUploadKind } from "./server/uploadValidator";
 import { OcrConcurrencyLimiter } from "./server/ocrResourceGuard";
 import { createLinkedinRouter } from "./server/routes/linkedinRoutes";
 import { createAnalysisRouter } from "./server/routes/analysisRoutes";
 import { createCoachRouter } from "./server/routes/coachRoutes";
-
-// Guard against prototype pollution keys, query-operator injection ($gt/$where), and deep nesting DoS
-function hasDangerousObjectStructure(value: unknown, depth = 0): boolean {
-  if (depth > 15) return true;
-  if (value === null || typeof value !== "object") return false;
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      if (hasDangerousObjectStructure(value[i], depth + 1)) return true;
-    }
-    return false;
-  }
-  const record = value as Record<string, unknown>;
-  for (const key of Object.getOwnPropertyNames(record)) {
-    if (
-      key === "__proto__" ||
-      key === "constructor" ||
-      key === "prototype" ||
-      key.startsWith("$")
-    ) {
-      return true;
-    }
-    if (hasDangerousObjectStructure(record[key], depth + 1)) return true;
-  }
-  return false;
-}
 
 async function startServer() {
   try {
@@ -154,13 +130,18 @@ async function startServer() {
               code: "INVALID_JSON_OBJECT",
             });
           }
-          if (
-            hasDangerousObjectStructure(req.body) ||
-            hasDangerousObjectStructure(req.query)
-          ) {
+          const bodyValidation = validatePayloadBounds(req.body);
+          if ("reason" in bodyValidation) {
             return res.status(400).json({
-              error: "Invalid payload structure detected.",
-              code: "INVALID_PAYLOAD_STRUCTURE",
+              error: bodyValidation.message,
+              code: bodyValidation.code,
+            });
+          }
+          const queryValidation = validatePayloadBounds(req.query);
+          if ("reason" in queryValidation) {
+            return res.status(400).json({
+              error: queryValidation.message,
+              code: queryValidation.code,
             });
           }
           return next();
@@ -173,7 +154,7 @@ async function startServer() {
     // Multer setup with strict allowlist and size caps
     const upload = multer({
       storage: multer.memoryStorage(),
-      limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 12 },
+      limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 12, fieldSize: 256 * 1024 },
       fileFilter: (_req, file, cb) => {
         if (resolveUploadKind(file.mimetype, file.originalname)) {
           cb(null, true);
