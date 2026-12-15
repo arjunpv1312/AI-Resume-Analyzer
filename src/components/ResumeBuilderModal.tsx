@@ -508,7 +508,7 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="ATS Resume Studio and Gap Copilot"
+        aria-labelledby="resume-builder-modal-title"
         className="bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-[1440px] h-[94vh] flex flex-col shadow-2xl overflow-hidden text-zinc-950 dark:text-zinc-100"
       >
         {/* Top Live ATS Telemetry & Action Bar */}
@@ -519,7 +519,10 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">
-                <h3 className="text-base font-bold font-display text-zinc-950 dark:text-white whitespace-nowrap">
+                <h3
+                  id="resume-builder-modal-title"
+                  className="text-base font-bold font-display text-zinc-950 dark:text-white whitespace-nowrap"
+                >
                   ATS Resume Studio & Gap Copilot
                 </h3>
                 <span className="text-xs text-zinc-500 dark:text-zinc-400 hidden sm:inline">
@@ -527,7 +530,11 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
                 </span>
               </div>
               {appliedNotification && (
-                <p className="text-xs text-violet-700 dark:text-violet-400 font-medium flex items-center gap-1 mt-0.5">
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="text-xs text-violet-700 dark:text-violet-400 font-medium flex items-center gap-1 mt-0.5"
+                >
                   <CheckCircle2 className="w-3.5 h-3.5" /> {appliedNotification}
                 </p>
               )}
@@ -627,6 +634,7 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
               onClick={onClose}
               className="p-2 rounded-xl text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               title="Close Studio"
+              aria-label="Close ATS Resume Studio"
             >
               <X className="w-5 h-5" />
             </button>

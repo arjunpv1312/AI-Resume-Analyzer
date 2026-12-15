@@ -236,9 +236,12 @@ IMPROVEMENT DELTA:
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Resume Version Comparison"
+        aria-labelledby="history-comparison-modal-title"
         className="bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-3xl w-full max-w-6xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto"
       >
+          <span className="sr-only" role="status" aria-live="polite">
+            {copiedSummary ? "Comparison summary copied to clipboard." : ""}
+          </span>
           {/* Header */}
           <div className="px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] flex flex-wrap items-center justify-between gap-4 shrink-0">
             <div className="flex items-center gap-3">
@@ -247,7 +250,10 @@ IMPROVEMENT DELTA:
               </div>
               <div>
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <h2 className="text-lg sm:text-xl font-black font-display text-zinc-950 dark:text-white">
+                  <h2
+                    id="history-comparison-modal-title"
+                    className="text-lg sm:text-xl font-black font-display text-zinc-950 dark:text-white"
+                  >
                     Side-by-Side Version Comparison
                   </h2>
                   <span className="text-[11px] font-mono uppercase tracking-wider text-violet-700 dark:text-violet-400 flex items-center gap-1">
@@ -285,6 +291,7 @@ IMPROVEMENT DELTA:
                 onClick={onClose}
                 className="p-2 rounded-xl text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                 title="Close"
+                aria-label="Close comparison dialog"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -316,6 +323,7 @@ IMPROVEMENT DELTA:
                   )}
                 </div>
                 <select
+                  aria-label="Select baseline resume version"
                   value={v1Id}
                   onChange={(e) => setV1Id(e.target.value)}
                   className="w-full bg-white dark:bg-[#111116] border border-zinc-300 dark:border-zinc-700 rounded-xl p-2.5 text-xs text-zinc-950 dark:text-white outline-none focus:border-violet-600"
@@ -350,6 +358,7 @@ IMPROVEMENT DELTA:
                   )}
                 </div>
                 <select
+                  aria-label="Select target resume version"
                   value={v2Id}
                   onChange={(e) => setV2Id(e.target.value)}
                   className="w-full bg-white dark:bg-[#111116] border border-violet-300 dark:border-violet-700/70 rounded-xl p-2.5 text-xs text-zinc-950 dark:text-white outline-none focus:border-violet-600"

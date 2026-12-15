@@ -1847,12 +1847,28 @@ async function runSuite() {
       "src/components/SessionHistoryDrawer.tsx",
       "src/components/MissingKeywordHelper.tsx",
       "src/components/PurgeAndGuideModals.tsx",
+      "src/components/ConnectLinkedInModal.tsx",
+      "src/components/LinkedInVerificationModal.tsx",
+      "src/components/ResumeBuilderModal.tsx",
+      "src/components/ShareTrustScoreModal.tsx",
+      "src/components/HistoryComparisonModal.tsx",
     ]) {
       const compSrc = fs.readFileSync(path.join(repoRoot, comp), "utf-8");
       assert.ok(compSrc.includes('role="dialog"'), `Missing role="dialog" in ${comp}`);
       assert.ok(compSrc.includes('aria-modal="true"'), `Missing aria-modal="true" in ${comp}`);
       assert.ok(compSrc.includes("aria-labelledby="), `Missing aria-labelledby in ${comp}`);
       assert.ok(compSrc.includes('"Escape"'), `Missing Escape-key dismissal in ${comp}`);
+    }
+
+    for (const liveComp of [
+      "src/components/ConnectLinkedInModal.tsx",
+      "src/components/LinkedInVerificationModal.tsx",
+      "src/components/ResumeBuilderModal.tsx",
+      "src/components/ShareTrustScoreModal.tsx",
+      "src/components/HistoryComparisonModal.tsx",
+    ]) {
+      const compSrc = fs.readFileSync(path.join(repoRoot, liveComp), "utf-8");
+      assert.ok(compSrc.includes("aria-live="), `Missing aria-live announcement region in ${liveComp}`);
     }
 
     const headerNavSrc = fs.readFileSync(path.join(repoRoot, "src/components/StudioHeaderNav.tsx"), "utf-8");

@@ -472,13 +472,32 @@ Audited via Career Intelligence Studio: ${
     }
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 md:p-6 bg-black/75 backdrop-blur-md overflow-y-auto">
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="share-trust-score-modal-title"
         className="max-w-4xl w-full bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden my-auto text-zinc-950 dark:text-zinc-100 flex flex-col max-h-[92vh]"
       >
+          <span className="sr-only" role="status" aria-live="polite">
+            {copiedCaption
+              ? "LinkedIn post caption copied to clipboard."
+              : copiedImage
+              ? "Trust score card image copied to clipboard."
+              : ""}
+          </span>
           {/* Header */}
           <div className="p-6 bg-zinc-50 dark:bg-[#111116] border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3">
@@ -487,7 +506,10 @@ Audited via Career Intelligence Studio: ${
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-lg font-bold font-display tracking-tight text-zinc-950 dark:text-white">
+                  <h3
+                    id="share-trust-score-modal-title"
+                    className="text-lg font-bold font-display tracking-tight text-zinc-950 dark:text-white"
+                  >
                     Share My Trust Score
                   </h3>
                   <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
@@ -521,6 +543,7 @@ Audited via Career Intelligence Studio: ${
                 <div className="flex gap-2">
                   <button
                     type="button"
+                    aria-pressed={format === "post"}
                     onClick={() => setFormat("post")}
                     className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       format === "post"
@@ -532,6 +555,7 @@ Audited via Career Intelligence Studio: ${
                   </button>
                   <button
                     type="button"
+                    aria-pressed={format === "banner"}
                     onClick={() => setFormat("banner")}
                     className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       format === "banner"
@@ -551,6 +575,7 @@ Audited via Career Intelligence Studio: ${
                 <div className="flex gap-2">
                   <button
                     type="button"
+                    aria-pressed={theme === "obsidian-violet"}
                     onClick={() => setTheme("obsidian-violet")}
                     className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       theme === "obsidian-violet"
@@ -562,6 +587,7 @@ Audited via Career Intelligence Studio: ${
                   </button>
                   <button
                     type="button"
+                    aria-pressed={theme === "royal-purple"}
                     onClick={() => setTheme("royal-purple")}
                     className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       theme === "royal-purple"
@@ -573,6 +599,7 @@ Audited via Career Intelligence Studio: ${
                   </button>
                   <button
                     type="button"
+                    aria-pressed={theme === "clean-white"}
                     onClick={() => setTheme("clean-white")}
                     className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       theme === "clean-white"

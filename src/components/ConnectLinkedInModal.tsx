@@ -113,6 +113,15 @@ export function ConnectLinkedInModal({
     setCompletedSteps([]);
   }, [linkedinUrl, linkedinData, initialTrustScore, isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const normalizeLinkedInUrl = (raw: string): string => {
@@ -398,6 +407,9 @@ export function ConnectLinkedInModal({
       className="fixed inset-0 z-[120] flex items-center justify-center p-4 sm:p-6 bg-black/75 backdrop-blur-md"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="connect-linkedin-modal-title"
         className="relative max-w-lg w-full bg-white dark:bg-[#111116] rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden p-6 sm:p-7 max-h-[90vh] overflow-y-auto text-zinc-950 dark:text-zinc-100"
       >
           <button
@@ -418,13 +430,17 @@ export function ConnectLinkedInModal({
                 height="22"
                 viewBox="0 0 24 24"
                 fill="currentColor"
+                aria-hidden="true"
               >
                 <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.46 8.76a1.62 1.62 0 1 0 0-3.24 1.62 1.62 0 0 0 0 3.24m1.4 9.74v-8.37H5.06v8.37h2.8z" />
               </svg>
             </div>
             <div className="pr-8">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-lg font-bold text-zinc-950 dark:text-white tracking-tight">
+                <h3
+                  id="connect-linkedin-modal-title"
+                  className="text-lg font-bold text-zinc-950 dark:text-white tracking-tight"
+                >
                   Connect LinkedIn
                 </h3>
                 <span className="text-xs font-medium text-violet-700 dark:text-violet-300">
@@ -617,6 +633,7 @@ export function ConnectLinkedInModal({
             <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl bg-zinc-50 dark:bg-[#09090b] p-3">
               <button
                 type="button"
+                aria-expanded={showAuthOptions}
                 onClick={() => setShowAuthOptions(!showAuthOptions)}
                 className="w-full flex items-center justify-between text-left text-xs text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition-colors font-semibold cursor-pointer"
               >
@@ -784,21 +801,33 @@ export function ConnectLinkedInModal({
             </div>
 
             {retrievalStatus && !error && (
-              <div className="p-3 bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/50 rounded-xl flex items-center gap-2 text-violet-800 dark:text-violet-300 text-xs">
+              <div
+                role="status"
+                aria-live="polite"
+                className="p-3 bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/50 rounded-xl flex items-center gap-2 text-violet-800 dark:text-violet-300 text-xs"
+              >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{retrievalStatus}</span>
               </div>
             )}
 
             {error && (
-              <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/50 rounded-xl flex items-center gap-2 text-rose-700 dark:text-rose-400 text-xs">
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/50 rounded-xl flex items-center gap-2 text-rose-700 dark:text-rose-400 text-xs"
+              >
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{error}</span>
               </div>
             )}
 
             {successNotice && (
-              <div className="p-3 bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/50 rounded-xl flex items-center gap-2 text-violet-800 dark:text-violet-300 text-xs">
+              <div
+                role="status"
+                aria-live="polite"
+                className="p-3 bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/50 rounded-xl flex items-center gap-2 text-violet-800 dark:text-violet-300 text-xs"
+              >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>LinkedIn profile linked and synchronized!</span>
               </div>

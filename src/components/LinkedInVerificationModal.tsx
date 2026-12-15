@@ -838,9 +838,16 @@ ${verificationResult.auditChecks
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="LinkedIn Identity and Credibility Verification"
+        aria-labelledby="linkedin-verification-modal-title"
         className="bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto text-zinc-950 dark:text-zinc-100"
       >
+        <span className="sr-only" role="status" aria-live="polite">
+          {isVerifying
+            ? currentVerificationStep
+            : copiedReport
+            ? "LinkedIn verification report copied to clipboard."
+            : ""}
+        </span>
         {/* Header */}
         <div className="px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] flex flex-wrap items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3">
@@ -849,7 +856,10 @@ ${verificationResult.auditChecks
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-bold font-display text-zinc-950 dark:text-white">
+                <h2
+                  id="linkedin-verification-modal-title"
+                  className="text-lg font-bold font-display text-zinc-950 dark:text-white"
+                >
                   LinkedIn Identity & Credibility Verification
                 </h2>
                 <span className="text-xs font-semibold text-[#7e22ce] dark:text-purple-300">
@@ -887,6 +897,7 @@ ${verificationResult.auditChecks
               <button
                 type="button"
                 onClick={onClose}
+                aria-label="Close LinkedIn verification dialog"
                 className="p-2 rounded-xl text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
