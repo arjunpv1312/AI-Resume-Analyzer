@@ -1,21 +1,14 @@
 import React, { useState, useCallback, useRef, useEffect, lazy, Suspense } from "react";
 import { useDropzone } from "react-dropzone";
 import {
-  BarChart2,
-  Bot,
   BrainCircuit,
   Briefcase,
   Camera,
-  FileText,
   Info,
   Layers,
-  Loader2,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
-  Target,
   Terminal,
-  TrendingUp,
   Wand2,
   X,
   Zap,
@@ -25,9 +18,14 @@ import { useResumeExports } from "./hooks/useResumeExports";
 import { useResumeAnalysis } from "./hooks/useResumeAnalysis";
 import { useBatchPatchWorkflow } from "./hooks/useBatchPatchWorkflow";
 import type { AtsResumeData } from "./utils/docxExport";
-import { PanelErrorBoundary } from "./components/AppErrorBoundary";
 import { StudioHeaderNav, ExportMenuDropdown } from "./components/StudioHeaderNav";
 import { PurgeAndGuideModals } from "./components/PurgeAndGuideModals";
+import {
+  WorkspaceTabsSection,
+  LazyPanelFallback,
+  type StudioTabId,
+} from "./components/WorkspaceTabsSection";
+import { WorkspaceOverlayHost } from "./components/WorkspaceOverlayHost";
 import { normalizeAnalysisResult } from "./utils/normalizeAnalysisResult";
 import { ResumeHealthGauge } from "./components/ResumeHealthGauge";
 import { LandingWorkspace, type PortfolioVerificationState } from "./components/LandingWorkspace";
@@ -43,75 +41,10 @@ import {
   AtsResumePatch,
 } from "./types";
 
-const ScorecardTabView = lazy(() =>
-  import("./components/ScorecardTabView").then((m) => ({ default: m.ScorecardTabView }))
-);
-const SkillsKeywordsTabView = lazy(() =>
-  import("./components/SkillsKeywordsTabView").then((m) => ({
-    default: m.SkillsKeywordsTabView,
-  }))
-);
-const CareerPrepTabView = lazy(() =>
-  import("./components/CareerPrepTabView").then((m) => ({ default: m.CareerPrepTabView }))
-);
 const DeltaComparisonOverlay = lazy(() =>
   import("./components/DeltaComparisonOverlay").then((m) => ({
     default: m.DeltaComparisonOverlay,
   }))
-);
-const FullReportPrintView = lazy(() =>
-  import("./components/FullReportPrintView").then((m) => ({ default: m.FullReportPrintView }))
-);
-const MissingKeywordHelper = lazy(() =>
-  import("./components/MissingKeywordHelper").then((m) => ({
-    default: m.MissingKeywordHelper,
-  }))
-);
-const TrustScoreWalkthroughTooltip = lazy(() =>
-  import("./components/TrustScoreWalkthroughTooltip").then((m) => ({
-    default: m.TrustScoreWalkthroughTooltip,
-  }))
-);
-const ResumeBuilderModal = lazy(() =>
-  import("./components/ResumeBuilderModal").then((m) => ({ default: m.ResumeBuilderModal }))
-);
-const AtsCopilotChat = lazy(() =>
-  import("./components/AtsCopilotChat").then((m) => ({ default: m.AtsCopilotChat }))
-);
-const ConnectLinkedInModal = lazy(() =>
-  import("./components/ConnectLinkedInModal").then((m) => ({ default: m.ConnectLinkedInModal }))
-);
-const HistoryComparisonModal = lazy(() =>
-  import("./components/HistoryComparisonModal").then((m) => ({ default: m.HistoryComparisonModal }))
-);
-const LinkedInVerificationModal = lazy(() =>
-  import("./components/LinkedInVerificationModal").then((m) => ({
-    default: m.LinkedInVerificationModal,
-  }))
-);
-const ShareTrustScoreModal = lazy(() =>
-  import("./components/ShareTrustScoreModal").then((m) => ({ default: m.ShareTrustScoreModal }))
-);
-const PdfExportPreviewModal = lazy(() =>
-  import("./components/PdfExportPreviewModal").then((m) => ({ default: m.PdfExportPreviewModal }))
-);
-const ResumeCanvasTab = lazy(() =>
-  import("./components/ResumeCanvasTab").then((m) => ({ default: m.ResumeCanvasTab }))
-);
-const FutureIntelligenceTab = lazy(() =>
-  import("./components/FutureIntelligenceTab").then((m) => ({ default: m.FutureIntelligenceTab }))
-);
-const EngineTraceDrawer = lazy(() =>
-  import("./components/EngineTraceDrawer").then((m) => ({ default: m.EngineTraceDrawer }))
-);
-const SessionHistoryDrawer = lazy(() =>
-  import("./components/SessionHistoryDrawer").then((m) => ({ default: m.SessionHistoryDrawer }))
-);
-
-const LazyPanelFallback = () => (
-  <div className="h-40 w-full rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40 flex items-center justify-center">
-    <Loader2 className="h-5 w-5 animate-spin text-violet-600 dark:text-violet-400" />
-  </div>
 );
 
 const createInitialCopilotMessages = (): AtsChatMessage[] => [
@@ -173,7 +106,7 @@ export default function App() {
       return "canva-light";
     }
   });
-  const [activeStudioTab, setActiveStudioTab] = useState<"scorecard" | "skills" | "career" | "canvas" | "future">("scorecard");
+  const [activeStudioTab, setActiveStudioTab] = useState<StudioTabId>("scorecard");
   const [skillSearchQuery, setSkillSearchQuery] = useState("");
   const [skillStatusFilter, setSkillStatusFilter] = useState<"all" | "matched" | "missing">("all");
   const [checkedActionItems, setCheckedActionItems] = useState<Record<string, boolean>>(() => {
@@ -761,223 +694,7 @@ export default function App() {
           snapshotToast={snapshotToast}
         />
 
-          {/* Connect LinkedIn Profile Modal */}
-          {isConnectLinkedInModalOpen && (
-            <Suspense fallback={null}>
-              <ConnectLinkedInModal
-                key="connect-linkedin-modal"
-                isOpen={isConnectLinkedInModalOpen}
-                onClose={() => setIsConnectLinkedInModalOpen(false)}
-            linkedinUrl={linkedinUrl}
-            linkedinData={linkedinData}
-            resumeContext={result?.summary || jobDescription || (file ? `File: ${file.name}` : "")}
-            resumeData={result}
-            initialTrustScore={linkedInTrustScore}
-            onOpenWalkthrough={() => {
-              setIsConnectLinkedInModalOpen(false);
-              setTimeout(() => {
-                setIsTrustScoreWalkthroughOpen(true);
-              }, 300);
-            }}
-            onVerificationComplete={(score, report) => {
-              setLinkedInTrustScore(score);
-              if (report) setLinkedInTrustReport(report);
-              sessionStorage.setItem("current_linkedin_trust_score", String(score));
-              try {
-                const hasSeen = localStorage.getItem("has_seen_trust_score_walkthrough");
-                if (!hasSeen) {
-                  setTimeout(() => {
-                    setIsTrustScoreWalkthroughOpen(true);
-                  }, 400);
-                }
-              } catch {
-                // ignore
-              }
-            }}
-            onSave={(newUrl, newData, verifiedScore) => {
-              setLinkedinUrl(newUrl);
-              setLinkedinData(newData || "");
-              if (typeof verifiedScore === "number") {
-                setLinkedInTrustScore(verifiedScore);
-                sessionStorage.setItem("current_linkedin_trust_score", String(verifiedScore));
-                try {
-                  const hasSeen = localStorage.getItem("has_seen_trust_score_walkthrough");
-                  if (!hasSeen) {
-                    setTimeout(() => {
-                      setIsTrustScoreWalkthroughOpen(true);
-                    }, 400);
-                  }
-                } catch {
-                  // ignore
-                }
-              }
-              handleVerifyLinkedInTrust(newUrl, newData || "");
-              if (result) {
-                const topRole = result.careerPath?.topRole || "Senior Technology Leader";
-                setResult({
-                  ...result,
-                  linkedinComparison: {
-                    hasLinkedIn: true,
-                    resumeHeadline: result.linkedinComparison?.resumeHeadline || topRole,
-                    linkedinHeadline: newData && newData.toLowerCase().includes("headline:")
-                      ? newData.split("\n")[0].replace(/^headline:\s*/i, "").trim()
-                      : `${topRole} | High-Impact Systems Architecture & Strategy`,
-                    matchAnalysis: `Cross-vector analysis updated for linked profile (${newUrl}). Evaluation shows strong alignment with recommendations for synchronizing quantified metrics and executive presence.`,
-                    missingFromResume: (result.linkedinComparison?.missingFromResume && result.linkedinComparison.missingFromResume.length > 0)
-                      ? result.linkedinComparison.missingFromResume
-                      : ["Executive Recommendations", "Domain Keyword Endorsements", "Relevant Industry Certifications"],
-                    missingFromLinkedIn: (result.linkedinComparison?.missingFromLinkedIn && result.linkedinComparison.missingFromLinkedIn.length > 0)
-                      ? result.linkedinComparison.missingFromLinkedIn
-                      : ["Quantified Financial Impact", "System Performance Metrics", "Key Architectural Achievements"],
-                  },
-                });
-              }
-            }}
-            onDisconnect={() => {
-              setLinkedinUrl("");
-              setLinkedinData("");
-              setLinkedInTrustScore(null);
-              setLinkedInTrustReport(null);
-              sessionStorage.removeItem("current_linkedin_trust_score");
-              sessionStorage.removeItem("current_linkedin_trust_report");
-              if (result && result.linkedinComparison) {
-                setResult({
-                  ...result,
-                  linkedinComparison: {
-                    ...result.linkedinComparison,
-                    hasLinkedIn: false,
-                  },
-                });
-              }
-            }}
-              />
-            </Suspense>
-          )}
 
-          {/* LinkedIn Live Verification & Real-Time Trust Score Modal */}
-          {isLinkedInVerificationModalOpen && (
-            <Suspense fallback={null}>
-              <LinkedInVerificationModal
-                key="linkedin-verification-modal"
-                isOpen={isLinkedInVerificationModalOpen}
-                onClose={() => setIsLinkedInVerificationModalOpen(false)}
-            resumeData={result}
-            resumeText={result?.summary || jobDescription || (file ? file.name : "")}
-            initialLinkedinUrl={linkedinUrl}
-            initialLinkedinData={linkedinData}
-            onSaveVerifiedData={(url, data, trustScore) => {
-              setLinkedinUrl(url);
-              setLinkedinData(data);
-              setLinkedInTrustScore(trustScore);
-              try {
-                sessionStorage.setItem("current_linkedin_url", url);
-                sessionStorage.setItem("current_linkedin_data", data);
-                sessionStorage.setItem("current_linkedin_trust_score", String(trustScore));
-              } catch {
-                // ignore storage quota errors
-              }
-              try {
-                const hasSeen = localStorage.getItem("has_seen_trust_score_walkthrough");
-                if (!hasSeen) {
-                  setIsTrustScoreWalkthroughOpen(true);
-                }
-              } catch {
-                // ignore
-              }
-            }}
-              />
-            </Suspense>
-          )}
-
-          {/* Side-by-Side Version Comparison Modal */}
-          {isComparisonModalOpen && (
-            <Suspense fallback={null}>
-              <HistoryComparisonModal
-                key="history-comparison-modal"
-                isOpen={isComparisonModalOpen}
-                onClose={() => setIsComparisonModalOpen(false)}
-                history={history}
-                initialCompareIds={compareIds}
-                onLoadVersion={(item) => {
-                  restoreHistoryVersion(item as AnalysisHistoryItem);
-                  setIsComparisonModalOpen(false);
-                }}
-              />
-            </Suspense>
-          )}
-
-          {/* Share Verified Trust Score Social Media Graphic Modal */}
-          {isShareTrustScoreOpen && (
-            <Suspense fallback={null}>
-              <ShareTrustScoreModal
-                key="share-trust-score-modal"
-                isOpen={isShareTrustScoreOpen}
-                onClose={() => setIsShareTrustScoreOpen(false)}
-                credibilityScore={linkedInTrustScore}
-                credibilityTier={linkedInTrustReport?.credibilityTier}
-                linkedinUrl={linkedinUrl}
-                candidateName={linkedInTrustReport?.candidateName || (file ? file.name.replace(/\.[^/.]+$/, "") : "Candidate")}
-                targetRole={result?.careerPath?.topRole || "Senior Technology Leader"}
-                trustFactors={linkedInTrustReport?.trustFactors}
-              />
-            </Suspense>
-          )}
-
-          {/* Interactive Tooltip & Tutorial Walkthrough for Share my Trust Score */}
-          {isTrustScoreWalkthroughOpen && (
-            <Suspense fallback={null}>
-              <TrustScoreWalkthroughTooltip
-                key="trust-score-walkthrough-tooltip"
-                isOpen={isTrustScoreWalkthroughOpen}
-                onClose={() => setIsTrustScoreWalkthroughOpen(false)}
-                onOpenShareModal={() => setIsShareTrustScoreOpen(true)}
-                credibilityScore={linkedInTrustScore}
-                credibilityTier={linkedInTrustReport?.credibilityTier}
-                candidateName={linkedInTrustReport?.candidateName || (file ? file.name.replace(/\.[^/.]+$/, "") : "Candidate")}
-                targetRole={result?.careerPath?.topRole || "Executive Leadership"}
-              />
-            </Suspense>
-          )}
-
-          {/* PDF Export Preview & Interactive Section Filter Modal */}
-          {isPdfPreviewOpen && (
-            <PanelErrorBoundary compact title="PDF Export Preview">
-              <Suspense fallback={null}>
-                <PdfExportPreviewModal
-                  key="pdf-export-preview-modal"
-                  isOpen={isPdfPreviewOpen}
-                  onClose={() => setIsPdfPreviewOpen(false)}
-                  result={result}
-                  fileName={file?.name}
-                  linkedinUrl={linkedinUrl}
-                  linkedInTrustScore={linkedInTrustScore}
-                  candidateName={linkedInTrustReport?.candidateName || (file ? file.name.replace(/\.[^/.]+$/, "") : "Candidate")}
-                />
-              </Suspense>
-            </PanelErrorBoundary>
-          )}
-
-          {/* Floating Missing Keyword Sentence Placement Helper */}
-          {selectedMissingKeyword && (
-            <Suspense fallback={null}>
-              <MissingKeywordHelper
-                key="missing-keyword-helper"
-                keyword={selectedMissingKeyword}
-                targetRole={result?.targetRole || "Software Engineer"}
-                foundSkills={result?.foundSkills || []}
-                existingOptimization={result?.atsAnalysis?.keywordOptimizations?.find(
-                  (o) => o.keyword.toLowerCase() === selectedMissingKeyword?.toLowerCase()
-                )}
-                anchorPosition={keywordHelperAnchor}
-                onClose={() => setSelectedMissingKeyword(null)}
-                onOpenResumeBuilder={(kw) => {
-                  setSelectedSkillToFrame(kw);
-                  setIsResumeBuilderOpen(true);
-                  setSelectedMissingKeyword(null);
-                }}
-              />
-            </Suspense>
-          )}
 
           {compareIds.length >= 2 && !result && (
             <Suspense fallback={<LazyPanelFallback />}>
@@ -1069,7 +786,7 @@ export default function App() {
               )}
 
               {/* Studio Header & Toolbar */}
-              <div className="flex flex-col gap-6 pb-6 border-b border-zinc-200 dark:border-zinc-800">
+              <div className="flex flex-col gap-6">
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                   <div>
                     <div className="flex flex-wrap items-center gap-3">
@@ -1405,224 +1122,56 @@ export default function App() {
                     </div>
                   );
                 })()}
-
-                {/* Simplified 5-Tab Studio Navigation */}
-                <div className="flex items-center justify-between gap-4 p-1.5 bg-zinc-100/90 dark:bg-zinc-900/90 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 overflow-x-auto no-print">
-                  <div
-                    role="tablist"
-                    aria-label="Analysis Workspace Views"
-                    className="flex items-center gap-1 min-w-max"
-                  >
-                    {[
-                      { id: "scorecard", label: "Scorecard", icon: BarChart2 },
-                      { id: "skills", label: "Skills & Keywords", icon: Target, badge: `${(result.missingSkills?.length ?? result.skillGapReport?.length ?? 0)} Gaps` },
-                      { id: "career", label: "Career & Prep", icon: TrendingUp },
-                      { id: "canvas", label: "Resume Canvas", icon: FileText, badge: file ? "Live" : undefined },
-                      { id: "future", label: "Forecast Lab", icon: Sparkles },
-                    ].map((tab, tabIdx, allTabs) => {
-                      const Icon = tab.icon;
-                      const isActive = activeStudioTab === tab.id;
-                      const focusTab = (targetIdx: number) => {
-                        const target = allTabs[targetIdx];
-                        if (!target) return;
-                        setActiveStudioTab(target.id as any);
-                        requestAnimationFrame(() => {
-                          document.getElementById(`studio-tab-${target.id}`)?.focus();
-                        });
-                      };
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          id={`studio-tab-${tab.id}`}
-                          role="tab"
-                          aria-selected={isActive}
-                          aria-controls={`studio-tabpanel-${tab.id}`}
-                          tabIndex={isActive ? 0 : -1}
-                          onClick={() => setActiveStudioTab(tab.id as any)}
-                          onKeyDown={(e) => {
-                            if (e.key === "ArrowRight") {
-                              e.preventDefault();
-                              focusTab((tabIdx + 1) % allTabs.length);
-                            } else if (e.key === "ArrowLeft") {
-                              e.preventDefault();
-                              focusTab((tabIdx - 1 + allTabs.length) % allTabs.length);
-                            } else if (e.key === "Home") {
-                              e.preventDefault();
-                              focusTab(0);
-                            } else if (e.key === "End") {
-                              e.preventDefault();
-                              focusTab(allTabs.length - 1);
-                            }
-                          }}
-                          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
-                            isActive
-                              ? "bg-white dark:bg-zinc-950 text-[#4c1d95] dark:text-purple-300 shadow-sm border border-zinc-200/80 dark:border-zinc-800 font-extrabold"
-                              : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-white/60 dark:hover:bg-zinc-800/70"
-                          }`}
-                        >
-                          <Icon className={`w-3.5 h-3.5 ${isActive ? "text-[#7e22ce] dark:text-purple-400" : "text-zinc-400"}`} aria-hidden="true" />
-                          <span>{tab.label}</span>
-                          {tab.badge && (
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold tabular-nums ${
-                              isActive ? "bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300" : "bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400"
-                            }`}>
-                              {tab.badge}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
               </div>
 
-              {/* TAB 4: Resume Artboard View */}
-              {activeStudioTab === "canvas" && (
-                <div
-                  id="studio-tabpanel-canvas"
-                  role="tabpanel"
-                  aria-labelledby="studio-tab-canvas"
-                  className="mb-12"
-                >
-                  <PanelErrorBoundary compact title="Resume Canvas View">
-                    <Suspense fallback={<LazyPanelFallback />}>
-                      <ResumeCanvasTab
-                        result={result}
-                        file={file}
-                        onOpenBuilder={() => setIsResumeBuilderOpen(true)}
-                        onPrint={handleFullReportPdfPrint}
-                        onPreviewPdf={() => setIsPdfPreviewOpen(true)}
-                      />
-                    </Suspense>
-                  </PanelErrorBoundary>
-                </div>
-              )}
-
-              {/* TAB 1: SCORECARD (Also shown in Executive Brief Mode) */}
-              {activeStudioTab !== "canvas" && (isExecutiveMode || activeStudioTab === "scorecard") && (
-                <div
-                  id="studio-tabpanel-scorecard"
-                  role="tabpanel"
-                  aria-labelledby="studio-tab-scorecard"
-                >
-                  <PanelErrorBoundary compact title="Scorecard View">
-                    <Suspense fallback={<LazyPanelFallback />}>
-                      <ScorecardTabView
-                        result={result}
-                        file={file}
-                        isExecutiveMode={isExecutiveMode}
-                        hasLinkedInConnected={hasLinkedInConnected}
-                        linkedinUrl={linkedinUrl}
-                        linkedInTrustScore={linkedInTrustScore}
-                        linkedInTrustReport={linkedInTrustReport}
-                        isVerifyingLinkedInTrust={isVerifyingLinkedInTrust}
-                        linkedInSubView={linkedInSubView}
-                        setLinkedInSubView={setLinkedInSubView}
-                        isDownloadingNetworkDossier={isDownloadingNetworkDossier}
-                        networkDossierSuccess={networkDossierSuccess}
-                        onOpenPdfPreview={() => setIsPdfPreviewOpen(true)}
-                        onPrintFullReport={handleFullReportPdfPrint}
-                        onExportExcel={exportToExcel}
-                        onOpenResumeBuilder={() => setIsResumeBuilderOpen(true)}
-                        onCalibrateWeights={() => {
-                          setActiveStudioTab("career");
-                          setTimeout(() => {
-                            document
-                              .getElementById("model-training-studio-section")
-                              ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                          }, 80);
-                        }}
-                        onOpenConnectLinkedInModal={() => setIsConnectLinkedInModalOpen(true)}
-                        onOpenLinkedInVerificationModal={() => setIsLinkedInVerificationModalOpen(true)}
-                        onOpenShareTrustScore={() => setIsShareTrustScoreOpen(true)}
-                        onOpenWalkthrough={() => setIsTrustScoreWalkthroughOpen(true)}
-                        onVerifyLinkedInTrust={handleVerifyLinkedInTrust}
-                        onDownloadNetworkDossier={handleDownloadNetworkDossier}
-                      />
-                    </Suspense>
-                  </PanelErrorBoundary>
-                </div>
-              )}
-
-              {activeStudioTab === "skills" && !isExecutiveMode && (
-                <div
-                  id="studio-tabpanel-skills"
-                  role="tabpanel"
-                  aria-labelledby="studio-tab-skills"
-                >
-                  <PanelErrorBoundary compact title="Skills & Keywords View">
-                    <Suspense fallback={<LazyPanelFallback />}>
-                      <SkillsKeywordsTabView
-                        result={result}
-                        jobDescription={jobDescription}
-                        skillVisualizationMode={skillVisualizationMode}
-                        setSkillVisualizationMode={setSkillVisualizationMode}
-                        skillSearchQuery={skillSearchQuery}
-                        setSkillSearchQuery={setSkillSearchQuery}
-                        skillStatusFilter={skillStatusFilter}
-                        setSkillStatusFilter={setSkillStatusFilter}
-                        onMissingSkillClick={handleMissingSkillClick}
-                        onMissingKeywordClick={handleMissingKeywordClick}
-                        onYoYDataLoaded={(yoyData) =>
-                          setResult((prev) => (prev ? { ...prev, skillYoYGrowth: yoyData } : prev))
-                        }
-                        onFixInCopilot={(prompt) => {
-                          setCopilotExternalPrompt({ id: Date.now(), prompt });
-                          setIsCopilotDrawerOpen(true);
-                        }}
-                      />
-                    </Suspense>
-                  </PanelErrorBoundary>
-                </div>
-              )}
-
-              {activeStudioTab === "career" && !isExecutiveMode && (
-                <div
-                  id="studio-tabpanel-career"
-                  role="tabpanel"
-                  aria-labelledby="studio-tab-career"
-                >
-                  <PanelErrorBoundary compact title="Career & Prep View">
-                    <Suspense fallback={<LazyPanelFallback />}>
-                      <CareerPrepTabView
-                        result={result}
-                        jobDescription={jobDescription}
-                        linkedinUrl={linkedinUrl}
-                        linkedinData={linkedinData}
-                        checkedActionItems={checkedActionItems}
-                        onToggleActionItem={toggleActionItem}
-                        selectedRecommendation={selectedRecommendation}
-                        recommendationDetail={recommendationDetail}
-                        isGeneratingRecDetail={isGeneratingRecDetail}
-                        onExpandRecommendation={handleExpandRecommendation}
-                        onFixInCopilot={(prompt) => {
-                          setCopilotExternalPrompt({ id: Date.now(), prompt });
-                          setIsCopilotDrawerOpen(true);
-                        }}
-                        onAnalysisUpdated={setResult}
-                      />
-                    </Suspense>
-                  </PanelErrorBoundary>
-                </div>
-              )}
-
-              {activeStudioTab === "future" && !isExecutiveMode && (
-                <div
-                  id="studio-tabpanel-future"
-                  role="tabpanel"
-                  aria-labelledby="studio-tab-future"
-                >
-                  <PanelErrorBoundary compact title="Career Forecast Lab">
-                    <Suspense fallback={<LazyPanelFallback />}>
-                      <FutureIntelligenceTab
-                        result={result}
-                        onOpenTraceDrawer={() => setIsTraceDrawerOpen(true)}
-                      />
-                    </Suspense>
-                  </PanelErrorBoundary>
-                </div>
-              )}
+              <WorkspaceTabsSection
+                result={result}
+                file={file}
+                activeStudioTab={activeStudioTab}
+                onSelectStudioTab={setActiveStudioTab}
+                isExecutiveMode={isExecutiveMode}
+                hasLinkedInConnected={hasLinkedInConnected}
+                linkedinUrl={linkedinUrl}
+                linkedinData={linkedinData}
+                linkedInTrustScore={linkedInTrustScore}
+                linkedInTrustReport={linkedInTrustReport}
+                isVerifyingLinkedInTrust={isVerifyingLinkedInTrust}
+                linkedInSubView={linkedInSubView}
+                onSetLinkedInSubView={setLinkedInSubView}
+                isDownloadingNetworkDossier={isDownloadingNetworkDossier}
+                networkDossierSuccess={networkDossierSuccess}
+                jobDescription={jobDescription}
+                skillVisualizationMode={skillVisualizationMode}
+                onSetSkillVisualizationMode={setSkillVisualizationMode}
+                skillSearchQuery={skillSearchQuery}
+                onSetSkillSearchQuery={setSkillSearchQuery}
+                skillStatusFilter={skillStatusFilter}
+                onSetSkillStatusFilter={setSkillStatusFilter}
+                checkedActionItems={checkedActionItems}
+                onToggleActionItem={toggleActionItem}
+                selectedRecommendation={selectedRecommendation}
+                recommendationDetail={recommendationDetail}
+                isGeneratingRecDetail={isGeneratingRecDetail}
+                onExpandRecommendation={handleExpandRecommendation}
+                onOpenResumeBuilder={() => setIsResumeBuilderOpen(true)}
+                onPrintFullReport={handleFullReportPdfPrint}
+                onOpenPdfPreview={() => setIsPdfPreviewOpen(true)}
+                onExportExcel={exportToExcel}
+                onOpenConnectLinkedInModal={() => setIsConnectLinkedInModalOpen(true)}
+                onOpenLinkedInVerificationModal={() => setIsLinkedInVerificationModalOpen(true)}
+                onOpenShareTrustScore={() => setIsShareTrustScoreOpen(true)}
+                onOpenWalkthrough={() => setIsTrustScoreWalkthroughOpen(true)}
+                onVerifyLinkedInTrust={handleVerifyLinkedInTrust}
+                onDownloadNetworkDossier={handleDownloadNetworkDossier}
+                onMissingSkillClick={handleMissingSkillClick}
+                onMissingKeywordClick={handleMissingKeywordClick}
+                onAnalysisUpdated={setResult}
+                onFixInCopilot={(prompt) => {
+                  setCopilotExternalPrompt({ id: Date.now(), prompt });
+                  setIsCopilotDrawerOpen(true);
+                }}
+                onOpenTraceDrawer={() => setIsTraceDrawerOpen(true)}
+              />
             </div>
           )}
       </main>
@@ -1648,134 +1197,184 @@ export default function App() {
         </p>
       </footer>
 
-      {/* Floating ATS Gap Copilot Trigger & Synchronized Slide-Over Drawer */}
-      {result && !isResumeBuilderOpen && (
-        <>
-          <button
-            type="button"
-            onClick={() => setIsCopilotDrawerOpen((prev) => !prev)}
-            className="fixed bottom-6 left-6 z-[180] flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white/95 dark:bg-[#111116]/95 hover:bg-zinc-50 dark:hover:bg-zinc-900 border border-purple-500/35 text-zinc-950 dark:text-white shadow-2xl transition-colors duration-150 cursor-pointer"
-            title="Open ATS Gap Copilot to inspect what is missing and apply 1-click resume fixes"
-          >
-            <div className="w-7 h-7 rounded-lg bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-[#7e22ce] dark:text-purple-400">
-              <Bot className="w-4 h-4" />
-            </div>
-            <div className="text-left">
-              <div className="text-xs font-bold leading-tight text-zinc-950 dark:text-white">
-                ATS Gap Copilot
-              </div>
-              <div className="text-[10px] font-mono tabular-nums text-[#4c1d95] dark:text-purple-400">
-                Score {result.overallScore}% · Quick Fixes
-              </div>
-            </div>
-          </button>
-
-          {isCopilotDrawerOpen && (
-            <div className="fixed bottom-20 left-6 z-[190] w-[420px] max-w-[calc(100vw-3rem)] h-[600px] max-h-[calc(100vh-7rem)] rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111116] shadow-2xl overflow-hidden flex flex-col">
-              <div className="px-4 py-2.5 bg-zinc-50 dark:bg-zinc-900/90 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2 text-xs font-bold text-zinc-950 dark:text-white">
-                  <Wand2 className="w-3.5 h-3.5 text-[#7e22ce] dark:text-purple-400" />
-                  <span>Synchronized ATS Gap Copilot</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsCopilotDrawerOpen(false)}
-                  className="p-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors duration-150 cursor-pointer"
-                  aria-label="Close ATS Gap Copilot Drawer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="flex-1 min-h-0">
-                <Suspense fallback={<LazyPanelFallback />}>
-                  <AtsCopilotChat
-                    compact
-                    messages={sharedChatMessages}
-                    onMessagesChange={setSharedChatMessages}
-                    persona={sharedChatPersona}
-                    onPersonaChange={setSharedChatPersona}
-                    modelMode={sharedChatModelMode}
-                    onModelModeChange={setSharedChatModelMode}
-                    resumeText={
-                      result?.atsMetadata?.rawText ||
-                      result?.resumeRewriteDraft ||
-                      result?.summary ||
-                      result?.executiveSummary ||
-                      ""
-                    }
-                    jobDescription={jobDescription}
-                    analysisResult={result}
-                    currentResumeData={sharedResumeData}
-                    onApplyPatch={handleApplyPatchFromDrawer}
-                    onApplyAllPatches={handleApplyBatchPatchesFromDrawer}
-                    isBatchApplying={isBatchApplyingPatches}
-                    onUndoLastPatch={handleUndoBatchFromDrawer}
-                    canUndo={Boolean(batchUndoSnapshot)}
-                    onOpenBuilder={() => {
-                      setIsCopilotDrawerOpen(false);
-                      setIsResumeBuilderOpen(true);
-                    }}
-                    externalPromptRequest={copilotExternalPrompt}
-                  />
-                </Suspense>
-              </div>
-            </div>
-          )}
-        </>
-      )}
-
-      {/* Interactive ATS Resume Generator & AI Coach Modal */}
-      {isResumeBuilderOpen && (
-        <PanelErrorBoundary compact title="ATS Resume Studio">
-          <Suspense fallback={null}>
-            <ResumeBuilderModal
-              isOpen={isResumeBuilderOpen}
-              onClose={() => setIsResumeBuilderOpen(false)}
-              rawResumeText={
-                result?.atsMetadata?.rawText ||
-                result?.resumeRewriteDraft ||
-                result?.summary ||
-                result?.executiveSummary ||
-                file?.name ||
-                ""
+      <WorkspaceOverlayHost
+        result={result}
+        file={file}
+        jobDescription={jobDescription}
+        linkedinUrl={linkedinUrl}
+        linkedinData={linkedinData}
+        linkedInTrustScore={linkedInTrustScore}
+        linkedInTrustReport={linkedInTrustReport}
+        history={history}
+        compareIds={compareIds}
+        editingVersionId={editingVersionId}
+        editVersionName={editVersionName}
+        isHistoryOpen={isHistoryOpen}
+        isConnectLinkedInModalOpen={isConnectLinkedInModalOpen}
+        isLinkedInVerificationModalOpen={isLinkedInVerificationModalOpen}
+        isComparisonModalOpen={isComparisonModalOpen}
+        isShareTrustScoreOpen={isShareTrustScoreOpen}
+        isTrustScoreWalkthroughOpen={isTrustScoreWalkthroughOpen}
+        isPdfPreviewOpen={isPdfPreviewOpen}
+        selectedMissingKeyword={selectedMissingKeyword}
+        keywordHelperAnchor={keywordHelperAnchor}
+        isResumeBuilderOpen={isResumeBuilderOpen}
+        isCopilotDrawerOpen={isCopilotDrawerOpen}
+        isTraceDrawerOpen={isTraceDrawerOpen}
+        selectedSkillToFrame={selectedSkillToFrame}
+        sharedResumeData={sharedResumeData}
+        sharedChatMessages={sharedChatMessages}
+        sharedChatPersona={sharedChatPersona}
+        sharedChatModelMode={sharedChatModelMode}
+        pendingPatchToApply={pendingPatchToApply}
+        copilotExternalPrompt={copilotExternalPrompt}
+        isBatchApplyingPatches={isBatchApplyingPatches}
+        canUndoBatchPatch={Boolean(batchUndoSnapshot)}
+        clientTraces={clientTraces}
+        fullReportPrintRef={fullReportPrintRef}
+        onCloseConnectLinkedInModal={() => setIsConnectLinkedInModalOpen(false)}
+        onCloseLinkedInVerificationModal={() => setIsLinkedInVerificationModalOpen(false)}
+        onCloseComparisonModal={() => setIsComparisonModalOpen(false)}
+        onCloseShareTrustScore={() => setIsShareTrustScoreOpen(false)}
+        onOpenShareTrustScore={() => setIsShareTrustScoreOpen(true)}
+        onCloseTrustScoreWalkthrough={() => setIsTrustScoreWalkthroughOpen(false)}
+        onOpenTrustScoreWalkthrough={() => setIsTrustScoreWalkthroughOpen(true)}
+        onClosePdfPreview={() => setIsPdfPreviewOpen(false)}
+        onClearMissingKeyword={() => setSelectedMissingKeyword(null)}
+        onOpenBuilderForSkill={(kw) => {
+          setSelectedSkillToFrame(kw);
+          setIsResumeBuilderOpen(true);
+        }}
+        onCloseHistory={() => setIsHistoryOpen(false)}
+        onSetEditingVersionId={setEditingVersionId}
+        onSetEditVersionName={setEditVersionName}
+        onRenameHistoryItem={renameHistoryItem}
+        onTakeSnapshot={() => takeSnapshot()}
+        onRestoreHistoryVersion={(item) => restoreHistoryVersion(item)}
+        onToggleCompare={toggleCompare}
+        onDeleteHistoryItem={deleteFromHistory}
+        onOpenComparisonModal={() => setIsComparisonModalOpen(true)}
+        onToggleCopilotDrawer={() => setIsCopilotDrawerOpen((prev) => !prev)}
+        onCloseCopilotDrawer={() => setIsCopilotDrawerOpen(false)}
+        onCloseResumeBuilder={() => setIsResumeBuilderOpen(false)}
+        onOpenResumeBuilderFromCopilot={() => {
+          setIsCopilotDrawerOpen(false);
+          setIsResumeBuilderOpen(true);
+        }}
+        onCloseTraceDrawer={() => setIsTraceDrawerOpen(false)}
+        onSetSharedResumeData={setSharedResumeData}
+        onSetSharedChatMessages={setSharedChatMessages}
+        onSetSharedChatPersona={setSharedChatPersona}
+        onSetSharedChatModelMode={setSharedChatModelMode}
+        onClearPendingPatch={() => setPendingPatchToApply(null)}
+        onApplyPatchFromDrawer={handleApplyPatchFromDrawer}
+        onApplyBatchPatchesFromDrawer={handleApplyBatchPatchesFromDrawer}
+        onUndoBatchFromDrawer={handleUndoBatchFromDrawer}
+        onLinkedInVerificationComplete={(score, report) => {
+          setLinkedInTrustScore(score);
+          if (report) setLinkedInTrustReport(report);
+          sessionStorage.setItem("current_linkedin_trust_score", String(score));
+          try {
+            const hasSeen = localStorage.getItem("has_seen_trust_score_walkthrough");
+            if (!hasSeen) {
+              setTimeout(() => {
+                setIsTrustScoreWalkthroughOpen(true);
+              }, 400);
+            }
+          } catch {
+            // ignore
+          }
+        }}
+        onLinkedInSave={(newUrl, newData, verifiedScore) => {
+          setLinkedinUrl(newUrl);
+          setLinkedinData(newData || "");
+          if (typeof verifiedScore === "number") {
+            setLinkedInTrustScore(verifiedScore);
+            sessionStorage.setItem("current_linkedin_trust_score", String(verifiedScore));
+            try {
+              const hasSeen = localStorage.getItem("has_seen_trust_score_walkthrough");
+              if (!hasSeen) {
+                setTimeout(() => {
+                  setIsTrustScoreWalkthroughOpen(true);
+                }, 400);
               }
-              jobDescription={jobDescription}
-              analysisResult={result}
-              initialSkillToFrame={selectedSkillToFrame}
-              sharedResumeData={sharedResumeData}
-              onSharedResumeDataChange={setSharedResumeData}
-              sharedChatMessages={sharedChatMessages}
-              onSharedChatMessagesChange={setSharedChatMessages}
-              sharedPersona={sharedChatPersona}
-              onSharedPersonaChange={setSharedChatPersona}
-              sharedModelMode={sharedChatModelMode}
-              onSharedModelModeChange={setSharedChatModelMode}
-              pendingPatchToApply={pendingPatchToApply}
-              onClearPendingPatch={() => setPendingPatchToApply(null)}
-            />
-          </Suspense>
-        </PanelErrorBoundary>
-      )}
-
-      {/* Collapsible Analysis Engine Trace Log Drawer */}
-      {isTraceDrawerOpen && (
-        <Suspense fallback={null}>
-          <EngineTraceDrawer
-            isOpen={isTraceDrawerOpen}
-            onClose={() => setIsTraceDrawerOpen(false)}
-            serverTraces={result?.futureIntelligence?.engineTrace || []}
-            clientTraces={clientTraces}
-            attestationDigest={result?.futureIntelligence?.attestation?.attestationDigest}
-          />
-        </Suspense>
-      )}
-
-      {/* Printable Report Component for PDF Export */}
-      {result && (
-        <Suspense fallback={null}>
-          <FullReportPrintView ref={fullReportPrintRef} result={result} />
-        </Suspense>
-      )}
+            } catch {
+              // ignore
+            }
+          }
+          handleVerifyLinkedInTrust(newUrl, newData || "");
+          if (result) {
+            const topRole = result.careerPath?.topRole || "Senior Technology Leader";
+            setResult({
+              ...result,
+              linkedinComparison: {
+                hasLinkedIn: true,
+                resumeHeadline: result.linkedinComparison?.resumeHeadline || topRole,
+                linkedinHeadline:
+                  newData && newData.toLowerCase().includes("headline:")
+                    ? newData.split("\n")[0].replace(/^headline:\s*/i, "").trim()
+                    : `${topRole} | High-Impact Systems Architecture & Strategy`,
+                matchAnalysis: `Cross-vector analysis updated for linked profile (${newUrl}). Evaluation shows strong alignment with recommendations for synchronizing quantified metrics and executive presence.`,
+                missingFromResume:
+                  result.linkedinComparison?.missingFromResume &&
+                  result.linkedinComparison.missingFromResume.length > 0
+                    ? result.linkedinComparison.missingFromResume
+                    : [
+                        "Executive Recommendations",
+                        "Domain Keyword Endorsements",
+                        "Relevant Industry Certifications",
+                      ],
+                missingFromLinkedIn:
+                  result.linkedinComparison?.missingFromLinkedIn &&
+                  result.linkedinComparison.missingFromLinkedIn.length > 0
+                    ? result.linkedinComparison.missingFromLinkedIn
+                    : [
+                        "Quantified Financial Impact",
+                        "System Performance Metrics",
+                        "Key Architectural Achievements",
+                      ],
+              },
+            });
+          }
+        }}
+        onLinkedInDisconnect={() => {
+          setLinkedinUrl("");
+          setLinkedinData("");
+          setLinkedInTrustScore(null);
+          setLinkedInTrustReport(null);
+          sessionStorage.removeItem("current_linkedin_trust_score");
+          sessionStorage.removeItem("current_linkedin_trust_report");
+          if (result && result.linkedinComparison) {
+            setResult({
+              ...result,
+              linkedinComparison: {
+                ...result.linkedinComparison,
+                hasLinkedIn: false,
+              },
+            });
+          }
+        }}
+        onSaveVerifiedLinkedInData={(url, data, trustScore) => {
+          setLinkedinUrl(url);
+          setLinkedinData(data);
+          setLinkedInTrustScore(trustScore);
+          try {
+            sessionStorage.setItem("current_linkedin_url", url);
+            sessionStorage.setItem("current_linkedin_data", data);
+            sessionStorage.setItem("current_linkedin_trust_score", String(trustScore));
+          } catch {
+            // ignore storage quota errors
+          }
+          try {
+            const hasSeen = localStorage.getItem("has_seen_trust_score_walkthrough");
+            if (!hasSeen) {
+              setIsTrustScoreWalkthroughOpen(true);
+            }
+          } catch {
+            // ignore
+          }
+        }}
+      />
     </div>
   );
 }

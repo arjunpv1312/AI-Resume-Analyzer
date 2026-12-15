@@ -1834,13 +1834,21 @@ async function runSuite() {
   await testCase("A11y/SemanticControls", "Workspace tabs and modal drawers expose ARIA tablist/dialog roles and keyboard support", () => {
     const repoRoot = process.cwd();
     const appSrc = fs.readFileSync(path.join(repoRoot, "src/App.tsx"), "utf-8");
-    assert.ok(appSrc.includes('role="tablist"'), "Missing ARIA tablist in src/App.tsx");
-    assert.ok(appSrc.includes('role="tab"'), "Missing ARIA tab role in src/App.tsx");
-    assert.ok(appSrc.includes("aria-selected={isActive}"), "Missing aria-selected on tabs in src/App.tsx");
-    assert.ok(appSrc.includes("ArrowRight") && appSrc.includes("ArrowLeft"), "Missing keyboard arrow navigation on tabs");
+    const tabsSrc = fs.readFileSync(path.join(repoRoot, "src/components/WorkspaceTabsSection.tsx"), "utf-8");
+    const overlaySrc = fs.readFileSync(path.join(repoRoot, "src/components/WorkspaceOverlayHost.tsx"), "utf-8");
+
+    assert.ok(appSrc.includes("<WorkspaceTabsSection"), "Missing WorkspaceTabsSection mount in src/App.tsx");
+    assert.ok(appSrc.includes("<WorkspaceOverlayHost"), "Missing WorkspaceOverlayHost mount in src/App.tsx");
+    assert.ok(overlaySrc.includes("<SessionHistoryDrawer"), "Missing SessionHistoryDrawer mount in WorkspaceOverlayHost.tsx");
+    assert.ok(overlaySrc.includes("<AtsCopilotChat"), "Missing AtsCopilotChat mount in WorkspaceOverlayHost.tsx");
+
+    assert.ok(tabsSrc.includes('role="tablist"'), "Missing ARIA tablist in src/components/WorkspaceTabsSection.tsx");
+    assert.ok(tabsSrc.includes('role="tab"'), "Missing ARIA tab role in src/components/WorkspaceTabsSection.tsx");
+    assert.ok(tabsSrc.includes("aria-selected={isActive}"), "Missing aria-selected on tabs in WorkspaceTabsSection.tsx");
+    assert.ok(tabsSrc.includes("ArrowRight") && tabsSrc.includes("ArrowLeft"), "Missing keyboard arrow navigation on tabs");
     for (const tabId of ["scorecard", "skills", "career", "canvas", "future"]) {
-      assert.ok(appSrc.includes(`id="studio-tabpanel-${tabId}"`), `Missing tabpanel id for ${tabId}`);
-      assert.ok(appSrc.includes(`aria-labelledby="studio-tab-${tabId}"`), `Missing tabpanel aria-labelledby for ${tabId}`);
+      assert.ok(tabsSrc.includes(`id="studio-tabpanel-${tabId}"`), `Missing tabpanel id for ${tabId}`);
+      assert.ok(tabsSrc.includes(`aria-labelledby="studio-tab-${tabId}"`), `Missing tabpanel aria-labelledby for ${tabId}`);
     }
 
     for (const comp of [
