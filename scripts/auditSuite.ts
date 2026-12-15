@@ -52,17 +52,21 @@ import { sanitizeWinAnsi, wrapWinAnsiText } from "../src/utils/pdfTextHelpers";
 import { sanitizeDownloadFilenameStem } from "../src/utils/fileDownload";
 import { generateAtsResumePdfBlob } from "../src/utils/pdfExport";
 import {
+  DEFAULT_GEMINI_TIMEOUT_MS,
+  DEFAULT_GEMINI_TOTAL_BUDGET_MS,
   redactSecrets,
   sanitizePromptInput,
   extractSafeJson,
   getAvailableGeminiApiKeys,
   isAuthOrKeyError,
+  isTimeoutUpstreamError,
   normalizeGeminiModel,
   buildModelFallbackChain,
   stripUnsupportedSamplingParams,
   classifyGeminiError,
   extractGroundingSources,
   extractGroundingQueries,
+  runWithAttemptTimeout,
 } from "../server/geminiClient";
 import {
   escapeXml,
@@ -535,6 +539,51 @@ async function runSuite() {
 
     const queries = extractGroundingQueries(mockResp, 2);
     assert.deepEqual(queries, ["2026 ‹typescript› demand", "kubernetes growth"]);
+  });
+
+  await testCase("Reliability/GeminiTimeout", "geminiClient enforces bounded per-attempt timeouts, aborts hung operations, cleans up timers, and classifies 504 UPSTREAM_TIMEOUT errors", async () => {
+    assert.ok(DEFAULT_GEMINI_TIMEOUT_MS > 0 && DEFAULT_GEMINI_TIMEOUT_MS <= 30_000);
+    assert.ok(DEFAULT_GEMINI_TOTAL_BUDGET_MS >= DEFAULT_GEMINI_TIMEOUT_MS);
+
+    // Fast operation resolves cleanly with non-aborted signal
+    let capturedFastSignal: AbortSignal | undefined;
+    const fastValue = await runWithAttemptTimeout(250, async (signal) => {
+      capturedFastSignal = signal;
+      return "ok";
+    });
+    assert.equal(fastValue, "ok");
+    assert.equal(capturedFastSignal?.aborted, false);
+
+    // Hung operation aborts promptly via AbortSignal and rejects with 504 UPSTREAM_TIMEOUT
+    let capturedHungSignal: AbortSignal | undefined;
+    const t0 = Date.now();
+    await assert.rejects(
+      () =>
+        runWithAttemptTimeout(40, (signal) => {
+          capturedHungSignal = signal;
+          return new Promise(() => {});
+        }),
+      (err: any) => {
+        assert.equal(err?.statusCode, 504);
+        assert.equal(err?.code, "UPSTREAM_TIMEOUT");
+        assert.equal(err?.isTimeoutError, true);
+        return true;
+      }
+    );
+    const elapsedMs = Date.now() - t0;
+    assert.equal(capturedHungSignal?.aborted, true, "Hung attempt must trigger AbortSignal");
+    assert.ok(elapsedMs < 500, `Timeout took too long (${elapsedMs}ms)`);
+
+    // Timeout classification covers AbortError, ETIMEDOUT, and deadline-exceeded messages
+    assert.equal(isTimeoutUpstreamError(new DOMException("Aborted", "AbortError")), true);
+    assert.equal(isTimeoutUpstreamError({ code: "ETIMEDOUT", message: "connect ETIMEDOUT" }), true);
+    const classifiedAbort = classifyGeminiError(
+      new Error("upstream deadline exceeded while generating content"),
+      ["GEMINI_API_KEY"]
+    );
+    assert.equal(classifiedAbort.statusCode, 504);
+    assert.equal(classifiedAbort.code, "UPSTREAM_TIMEOUT");
+    assert.equal(classifiedAbort.isTimeoutError, true);
   });
 
   // =========================================================================
