@@ -94,6 +94,10 @@ import {
   formatRecoveryMessage,
   parseApiErrorResponse,
 } from "../src/utils/apiError";
+import {
+  hydrateCompletedAnalysisPayload,
+  buildPostAuditCopilotMessage,
+} from "../src/hooks/useResumeAnalysis";
 import type { AtsResumeData } from "../src/utils/docxExport";
 import {
   ROLE_PRESETS,
@@ -1995,6 +1999,42 @@ async function runSuite() {
     assert.equal(parsedHtml.code, "BAD_GATEWAY");
     assert.equal(parsedHtml.userMessage, "Service temporarily unavailable. (Ref: gateway_502_)");
     assert.ok(!parsedHtml.userMessage.includes("<html>"));
+  });
+
+  await testCase("Unit/ResumeAnalysisHydration", "hydrateCompletedAnalysisPayload injects atsMetadata keywords, protects missing LinkedIn omission, and builds valid post-audit Copilot starter", () => {
+    const hydratedNoLinkedin = hydrateCompletedAnalysisPayload({
+      rawAnalysis: { overallScore: 86 },
+      atsMetadata: {
+        topResumeKeywords: ["TypeScript", "Kubernetes"],
+        jobKeywordsFound: ["TypeScript"],
+        jobKeywordsMissing: ["Terraform"],
+        keywordDensity: 78,
+        bulletPointQualityScore: 84,
+      },
+      text: "Senior TypeScript Engineer resume text",
+      pageCount: 2,
+      linkedinUrl: "",
+    });
+    assert.equal(hydratedNoLinkedin.overallScore, 86);
+    assert.equal(hydratedNoLinkedin.atsMetadata?.rawText, "Senior TypeScript Engineer resume text");
+    assert.equal(hydratedNoLinkedin.atsMetadata?.pageCount, 2);
+    assert.deepEqual(hydratedNoLinkedin.atsAnalysis.topResumeKeywords, ["TypeScript", "Kubernetes"]);
+    assert.equal(hydratedNoLinkedin.linkedinComparison?.hasLinkedIn, false);
+
+    const hydratedWithLinkedin = hydrateCompletedAnalysisPayload({
+      rawAnalysis: { overallScore: 90, careerPath: { topRole: "Staff Platform Engineer", confidence: 92, alternatives: [] } },
+      atsMetadata: {},
+      text: "Staff Platform Engineer resume",
+      pageCount: 1,
+      linkedinUrl: "https://www.linkedin.com/in/example-engineer",
+    });
+    assert.equal(hydratedWithLinkedin.linkedinComparison?.hasLinkedIn, true);
+    assert.ok((hydratedWithLinkedin.linkedinComparison?.missingFromResume?.length || 0) > 0);
+
+    const starterMsg = buildPostAuditCopilotMessage(90);
+    assert.equal(starterMsg.role, "model");
+    assert.ok(starterMsg.text.includes("90% match"));
+    assert.equal(starterMsg.followUpPrompts?.length, 2);
   });
 
   // =========================================================================
