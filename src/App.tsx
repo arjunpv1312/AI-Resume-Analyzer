@@ -41,6 +41,7 @@ import { LandingWorkspace, type PortfolioVerificationState } from "./components/
 import type { AnalysisHistoryItem } from "./components/SessionHistoryDrawer";
 import type { StickyNoteData, HighlightData } from "./components/PdfAnnotatorPanel";
 import { purgeBrowserSessionStorage } from "./utils/sessionPrivacy";
+import { ApiRequestError, extractApiErrorMessage, parseApiErrorResponse } from "./utils/apiError";
 import {
   AnalysisResult,
   AtsChatMessage,
@@ -993,29 +994,11 @@ export default function App() {
       });
 
       if (!extractionResponse.ok) {
-        const contentType = extractionResponse.headers.get("content-type");
-        const handledBy = extractionResponse.headers.get("X-Handled-By");
-        console.error(
-          `Fetch failed. Handled by: ${handledBy}, Content-Type: ${contentType}`,
+        const parsedError = await parseApiErrorResponse(
+          extractionResponse,
+          "Cognitive extraction failed."
         );
-
-        if (contentType && contentType.includes("application/json")) {
-          const errorData = await extractionResponse.json();
-          throw new Error(
-            errorData.error ||
-              errorData.details ||
-              "Cognitive extraction failed.",
-          );
-        } else {
-          const textError = await extractionResponse.text();
-          console.error(
-            "Non-JSON error response from server:",
-            textError.substring(0, 500),
-          );
-          throw new Error(
-            `Server abstraction error (${extractionResponse.status}). The neural gate returned an incompatible format.`,
-          );
-        }
+        throw new ApiRequestError(parsedError);
       }
 
       const contentType = extractionResponse.headers.get("content-type");
@@ -1057,11 +1040,11 @@ export default function App() {
       });
 
       if (!generationResponse.ok) {
-        const errorData = await generationResponse.json().catch(() => ({}));
-        const errMessage =
-          errorData.error ||
-          "Analysis service is temporarily unavailable. Please retry in a moment.";
-        throw new Error(errMessage);
+        const parsedError = await parseApiErrorResponse(
+          generationResponse,
+          "Analysis service is temporarily unavailable. Please retry in a moment."
+        );
+        throw new ApiRequestError(parsedError);
       }
 
       const generateDurationMs = Math.round((performance.now() - generateT0) * 10) / 10;
@@ -1216,7 +1199,7 @@ export default function App() {
       console.error("Analysis Error:", err);
       if (isMountedRef.current) {
         setError(
-          err.message || "Interruption in analysis processing. Please retry.",
+          extractApiErrorMessage(err, "Interruption in analysis processing. Please retry."),
         );
       }
     } finally {
@@ -1251,8 +1234,11 @@ export default function App() {
       });
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || "Intelligence processing failed.");
+        const parsedError = await parseApiErrorResponse(
+          response,
+          "Intelligence processing failed."
+        );
+        throw new ApiRequestError(parsedError);
       }
 
       const parsedResponse = await response.json();

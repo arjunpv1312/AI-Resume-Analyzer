@@ -21,6 +21,7 @@ import {
   ModelCalibrationConfig,
   ScoreReasonItem,
 } from "../types";
+import { ApiRequestError, extractApiErrorMessage, parseApiErrorResponse } from "../utils/apiError";
 
 interface ModelTrainingStudioProps {
   result: AnalysisResult;
@@ -204,10 +205,15 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
         }),
       });
 
-      const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || "Failed to recalibrate model");
+        const parsedError = await parseApiErrorResponse(
+          response,
+          "Failed to recalibrate model"
+        );
+        throw new ApiRequestError(parsedError);
       }
+
+      const data = await response.json();
 
       setTrainingProgress(100);
       setTrainingStep("Stage 4/4: Calibration complete. Updating analysis...");
@@ -234,7 +240,7 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
       }, 500);
     } catch (err: any) {
       setTrainingBanner(
-        `Calibration Notice: ${err?.message || "Completed local weight recalibration."}`
+        `Calibration Notice: ${extractApiErrorMessage(err, "Completed local weight recalibration.")}`
       );
     } finally {
       setTimeout(() => {

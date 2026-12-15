@@ -12,6 +12,7 @@ import {
 import { GlassCard } from "./ScorecardPrimitives";
 import { SkillYoYGrowthData } from "../types";
 import { toSafeExternalHref } from "../utils/safeUrl";
+import { ApiRequestError, extractApiErrorMessage, parseApiErrorResponse } from "../utils/apiError";
 
 interface SkillYoYGrowthCardProps {
   jobDescription: string;
@@ -94,13 +95,15 @@ export const SkillYoYGrowthCard: React.FC<SkillYoYGrowthCardProps> = ({
         }),
       });
 
-      const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(
-          payload?.error ||
-            "Could not retrieve Year-over-Year growth from Google Search grounding."
+        const parsedError = await parseApiErrorResponse(
+          res,
+          "Could not retrieve Year-over-Year growth from Google Search grounding."
         );
+        throw new ApiRequestError(parsedError);
       }
+
+      const payload = await res.json().catch(() => ({}));
 
       if (!isMountedRef.current || controller.signal.aborted) return;
 
@@ -127,8 +130,10 @@ export const SkillYoYGrowthCard: React.FC<SkillYoYGrowthCardProps> = ({
     } catch (err: any) {
       if (err?.name === "AbortError" || !isMountedRef.current) return;
       setError(
-        err?.message ||
+        extractApiErrorMessage(
+          err,
           "Unable to calculate Year-over-Year skill growth right now."
+        )
       );
     } finally {
       if (isMountedRef.current && abortRef.current === controller) {

@@ -17,6 +17,7 @@ import {
   Compass,
 } from "lucide-react";
 import { toSafeExternalHref } from "../utils/safeUrl";
+import { ApiRequestError, extractApiErrorMessage, parseApiErrorResponse } from "../utils/apiError";
 
 interface ConnectLinkedInModalProps {
   isOpen: boolean;
@@ -237,29 +238,30 @@ export function ConnectLinkedInModal({
         }),
       });
 
-      const data = await response.json();
-      clearTimeout(t1);
-      clearTimeout(t2);
-
       if (!response.ok) {
+        clearTimeout(t1);
+        clearTimeout(t2);
+        const parsedError = await parseApiErrorResponse(
+          response,
+          "Failed to retrieve profile data from LinkedIn."
+        );
         setImportStep("idle");
-        if (response.status === 401 || data.isAuthError) {
-          if (data.requiresAuth) {
+        if (response.status === 401 || parsedError.isAuthError) {
+          if (parsedError.requiresAuth) {
             setError(
-              "LinkedIn OAuth token is invalid or expired. Please check your token or continue with handle synchronization."
+              `LinkedIn OAuth token is invalid or expired. Please check your token or continue with handle synchronization.${parsedError.requestId ? ` (Ref: ${parsedError.requestId.slice(0, 12)})` : ""}`
             );
           } else {
-            setError(
-              data.error ||
-                "Profile retrieval service is temporarily unavailable. Please try again in a moment."
-            );
+            setError(parsedError.userMessage);
           }
           return;
         }
-        throw new Error(
-          data.error || "Failed to retrieve profile data from LinkedIn."
-        );
+        throw new ApiRequestError(parsedError);
       }
+
+      const data = await response.json();
+      clearTimeout(t1);
+      clearTimeout(t2);
 
       if (data.success && data.formattedData) {
         setImportStep("complete");
@@ -278,8 +280,10 @@ export function ConnectLinkedInModal({
       setImportStep("idle");
       console.error("Profile retrieval error:", err);
       setError(
-        err.message ||
+        extractApiErrorMessage(
+          err,
           "Could not retrieve LinkedIn profile data. You can manually enter your headline below."
+        )
       );
     } finally {
       setIsRetrieving(false);
@@ -305,10 +309,14 @@ export function ConnectLinkedInModal({
           resumeData: resumeData,
         }),
       });
-      const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || "Failed to compute LinkedIn Trust Score.");
+        const parsedError = await parseApiErrorResponse(
+          response,
+          "Failed to compute LinkedIn Trust Score."
+        );
+        throw new ApiRequestError(parsedError);
       }
+      const data = await response.json();
 
       setCredibilityScore(data.credibilityScore);
       setTrustReport(data);
@@ -326,7 +334,7 @@ export function ConnectLinkedInModal({
       }
     } catch (err: any) {
       console.error("Trust score verification error:", err);
-      setError(err.message || "Could not verify LinkedIn Trust Score.");
+      setError(extractApiErrorMessage(err, "Could not verify LinkedIn Trust Score."));
     } finally {
       setIsVerifyingTrust(false);
     }

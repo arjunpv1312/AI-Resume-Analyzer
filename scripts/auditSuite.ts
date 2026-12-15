@@ -88,6 +88,12 @@ import { normalizeAnalysisResult } from "../src/utils/normalizeAnalysisResult";
 import { applyPatchToSnapshot } from "../src/utils/resumePatch";
 import { compactHistoryForStorage } from "../src/hooks/useSessionHistory";
 import { escapeCsvCell, buildAnalysisCsvContent } from "../src/hooks/useResumeExports";
+import {
+  ApiRequestError,
+  extractApiErrorMessage,
+  formatRecoveryMessage,
+  parseApiErrorResponse,
+} from "../src/utils/apiError";
 import type { AtsResumeData } from "../src/utils/docxExport";
 import {
   ROLE_PRESETS,
@@ -1941,6 +1947,54 @@ async function runSuite() {
     assert.equal(resRoute400.headers.get("x-request-id"), "audit_err_route_check");
     assert.equal(resRoute400.json?.code, "BAD_REQUEST");
     assert.equal(resRoute400.json?.requestId, "audit_err_route_check");
+  });
+
+  await testCase("Unit/ApiErrorParser", "parseApiErrorResponse and formatRecoveryMessage extract { error, code, requestId }, handle rate-limit/timeout/non-JSON responses, and preserve short Ref tags", async () => {
+    // 1. Structured 429 rate limit envelope with retryAfterSeconds + X-Request-Id header fallback
+    const rateRes = new Response(
+      JSON.stringify({ error: "Rate limit hit", code: "RATE_LIMIT_EXCEEDED", retryAfterSeconds: 15 }),
+      {
+        status: 429,
+        headers: {
+          "Content-Type": "application/json",
+          "X-Request-Id": "req-abcdef123456",
+        },
+      }
+    );
+    const parsedRate = await parseApiErrorResponse(rateRes);
+    assert.equal(parsedRate.status, 429);
+    assert.equal(parsedRate.code, "RATE_LIMIT_EXCEEDED");
+    assert.equal(parsedRate.retryAfterSeconds, 15);
+    assert.equal(parsedRate.requestId, "req-abcdef123456");
+    assert.ok(parsedRate.userMessage.includes("wait 15s"), parsedRate.userMessage);
+    assert.ok(parsedRate.userMessage.includes("(Ref: req-abcdef12)"), parsedRate.userMessage);
+
+    const errInstance = new ApiRequestError(parsedRate);
+    assert.equal(extractApiErrorMessage(errInstance), parsedRate.userMessage);
+
+    // 2. 504 Upstream timeout recovery formatting
+    const timeoutMsg = formatRecoveryMessage({
+      status: 504,
+      code: "UPSTREAM_TIMEOUT",
+      message: "Upstream error",
+      requestId: "trace_9988776655",
+    });
+    assert.ok(timeoutMsg.includes("timed out"), timeoutMsg);
+    assert.ok(timeoutMsg.includes("(Ref: trace_998877)"), timeoutMsg);
+
+    // 3. Non-JSON HTML 502 gateway failure gracefully falls back without throwing or exposing raw HTML
+    const htmlRes = new Response("<html><body><h1>502 Bad Gateway</h1></body></html>", {
+      status: 502,
+      headers: {
+        "Content-Type": "text/html",
+        "X-Request-Id": "gateway_502_id",
+      },
+    });
+    const parsedHtml = await parseApiErrorResponse(htmlRes, "Service temporarily unavailable.");
+    assert.equal(parsedHtml.status, 502);
+    assert.equal(parsedHtml.code, "BAD_GATEWAY");
+    assert.equal(parsedHtml.userMessage, "Service temporarily unavailable. (Ref: gateway_502_)");
+    assert.ok(!parsedHtml.userMessage.includes("<html>"));
   });
 
   // =========================================================================

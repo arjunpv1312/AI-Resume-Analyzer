@@ -25,6 +25,7 @@ import {
   AtsResumePatch,
 } from "../types";
 import type { AtsResumeData } from "../utils/docxExport";
+import { extractApiErrorMessage, parseApiErrorResponse } from "../utils/apiError";
 
 interface AtsCopilotChatProps {
   messages: AtsChatMessage[];
@@ -192,21 +193,25 @@ export const AtsCopilotChat: React.FC<AtsCopilotChatProps> = ({
         }),
       });
 
-      const data = await res.json();
-
       if (!res.ok) {
+        const parsedError = await parseApiErrorResponse(
+          res,
+          "Unable to complete analysis turn. Please retry."
+        );
         onMessagesChange((prev) => [
           ...prev,
           {
             id: `err_${Date.now()}`,
             role: "model",
-            text: data.error || "Unable to complete analysis turn. Please retry.",
+            text: parsedError.userMessage,
             timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
             isError: true,
           },
         ]);
         return;
       }
+
+      const data = await res.json();
 
       const aiMsg: AtsChatMessage = {
         id: `m_${Date.now()}`,
@@ -227,7 +232,7 @@ export const AtsCopilotChat: React.FC<AtsCopilotChatProps> = ({
         {
           id: `err_${Date.now()}`,
           role: "model",
-          text: err?.message || "Network error contacting ATS Copilot.",
+          text: extractApiErrorMessage(err, "Network error contacting ATS Copilot."),
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
           isError: true,
         },
