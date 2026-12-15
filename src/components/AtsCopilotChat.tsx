@@ -25,7 +25,11 @@ import {
   AtsResumePatch,
 } from "../types";
 import type { AtsResumeData } from "../utils/docxExport";
-import { extractApiErrorMessage, parseApiErrorResponse } from "../utils/apiError";
+import {
+  apiFetchWithTimeout,
+  extractApiErrorMessage,
+  parseApiErrorResponse,
+} from "../utils/apiError";
 
 interface AtsCopilotChatProps {
   messages: AtsChatMessage[];
@@ -178,9 +182,10 @@ export const AtsCopilotChat: React.FC<AtsCopilotChatProps> = ({
     try {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
 
-      const res = await fetch("/api/ats-chat", {
+      const res = await apiFetchWithTimeout("/api/ats-chat", {
         method: "POST",
         headers,
+        timeoutMs: 55_000,
         body: JSON.stringify({
           message: query,
           chatHistory: nextHistory.map((m) => ({ role: m.role, text: m.text })),

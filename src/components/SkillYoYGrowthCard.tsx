@@ -12,7 +12,13 @@ import {
 import { GlassCard } from "./ScorecardPrimitives";
 import { SkillYoYGrowthData } from "../types";
 import { toSafeExternalHref } from "../utils/safeUrl";
-import { ApiRequestError, extractApiErrorMessage, parseApiErrorResponse } from "../utils/apiError";
+import {
+  apiFetchWithTimeout,
+  ApiRequestError,
+  extractApiErrorMessage,
+  isAbortError,
+  parseApiErrorResponse,
+} from "../utils/apiError";
 
 interface SkillYoYGrowthCardProps {
   jobDescription: string;
@@ -83,10 +89,11 @@ export const SkillYoYGrowthCard: React.FC<SkillYoYGrowthCardProps> = ({
     setError(null);
 
     try {
-      const res = await fetch("/api/skills/yoy-growth", {
+      const res = await apiFetchWithTimeout("/api/skills/yoy-growth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
+        timeoutMs: 30_000,
         body: JSON.stringify({
           jobDescription,
           targetRole,
@@ -128,7 +135,7 @@ export const SkillYoYGrowthCard: React.FC<SkillYoYGrowthCardProps> = ({
       setData(normalized);
       onDataLoaded?.(normalized);
     } catch (err: any) {
-      if (err?.name === "AbortError" || !isMountedRef.current) return;
+      if (isAbortError(err) || !isMountedRef.current) return;
       setError(
         extractApiErrorMessage(
           err,

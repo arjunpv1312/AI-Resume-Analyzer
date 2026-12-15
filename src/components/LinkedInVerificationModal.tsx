@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { toSafeExternalHref } from "../utils/safeUrl";
+import { apiFetchWithTimeout, isAbortError } from "../utils/apiError";
 import {
   ResponsiveContainer,
   LineChart,
@@ -715,10 +716,11 @@ export const LinkedInVerificationModal: React.FC<
     verifyIntervalRef.current = interval;
 
     try {
-      const response = await fetch("/api/linkedin/verify-trust", {
+      const response = await apiFetchWithTimeout("/api/linkedin/verify-trust", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
+        timeoutMs: 15_000,
         body: JSON.stringify({
           linkedinUrl,
           linkedinData: profileText,
@@ -759,7 +761,7 @@ export const LinkedInVerificationModal: React.FC<
       }, 200);
     } catch (err: any) {
       clearInterval(interval);
-      if (err?.name === "AbortError" || !isMountedRef.current) return;
+      if (isAbortError(err) || !isMountedRef.current) return;
       setVerificationProgress(100);
       setCurrentVerificationStep(
         "5/5: Verification complete. Credibility score updated."

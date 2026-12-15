@@ -35,6 +35,7 @@ if (!pdfjs.GlobalWorkerOptions.workerSrc) {
 import type { AtsResumeData } from "../utils/docxExport";
 import type { AtsBuilderTemplateStyle } from "../utils/pdfExport";
 import { applyPatchToSnapshot } from "../utils/resumePatch";
+import { apiFetchWithTimeout } from "../utils/apiError";
 import { useAtsScoreEngine } from "../hooks/useAtsScoreEngine";
 import { AtsCopilotChat } from "./AtsCopilotChat";
 import {
@@ -269,9 +270,10 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
   const generateInitialAtsResume = async () => {
     setIsGeneratingInitial(true);
     try {
-      const res = await fetch("/api/generate-ats-resume", {
+      const res = await apiFetchWithTimeout("/api/generate-ats-resume", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        timeoutMs: 45_000,
         body: JSON.stringify({
           resumeText: rawResumeText,
           jobDescription,
@@ -424,9 +426,10 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
     setBulletImprovementResult(null);
 
     try {
-      const res = await fetch("/api/improve-bullet", {
+      const res = await apiFetchWithTimeout("/api/improve-bullet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        timeoutMs: 30_000,
         body: JSON.stringify({
           bulletPoint: originalBullet,
           position: exp.position,

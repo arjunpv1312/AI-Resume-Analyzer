@@ -21,7 +21,12 @@ import {
   ModelCalibrationConfig,
   ScoreReasonItem,
 } from "../types";
-import { ApiRequestError, extractApiErrorMessage, parseApiErrorResponse } from "../utils/apiError";
+import {
+  apiFetchWithTimeout,
+  ApiRequestError,
+  extractApiErrorMessage,
+  parseApiErrorResponse,
+} from "../utils/apiError";
 
 interface ModelTrainingStudioProps {
   result: AnalysisResult;
@@ -188,9 +193,10 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
         "Stage 3/4: Auditing resume evidence & synthesizing deep score reasons..."
       );
 
-      const response = await fetch("/api/model/retrain", {
+      const response = await apiFetchWithTimeout("/api/model/retrain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        timeoutMs: 45_000,
         body: JSON.stringify({
           strictness,
           weights,

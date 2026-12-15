@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import DOMPurify from "dompurify";
 import type { Dispatch, SetStateAction } from "react";
-import { ApiRequestError, extractApiErrorMessage, parseApiErrorResponse } from "../utils/apiError";
+import {
+  apiFetchWithTimeout,
+  ApiRequestError,
+  extractApiErrorMessage,
+  isAbortError,
+  parseApiErrorResponse,
+} from "../utils/apiError";
 import { normalizeAnalysisResult } from "../utils/normalizeAnalysisResult";
 import type { AtsResumeData } from "../utils/docxExport";
 import type {
@@ -282,9 +288,10 @@ export function useResumeAnalysis({
     analyzeTimerRef.current = timer;
 
     try {
-      const healthCheck = await fetch("/api/health", { signal: controller.signal }).catch(
-        () => null
-      );
+      const healthCheck = await apiFetchWithTimeout("/api/health", {
+        signal: controller.signal,
+        timeoutMs: 5_000,
+      }).catch(() => null);
       if (controller.signal.aborted || !isMountedRef.current) return;
       if (!healthCheck || !healthCheck.ok) {
         console.warn("Health check returned non-OK. Continuing with analysis request...");
@@ -303,10 +310,11 @@ export function useResumeAnalysis({
       setAnalysisStep("Extracting resume sections and text...");
 
       const extractT0 = performance.now();
-      const extractionResponse = await fetch("/api/analyze", {
+      const extractionResponse = await apiFetchWithTimeout("/api/analyze", {
         method: "POST",
         body: formData,
         signal: controller.signal,
+        timeoutMs: 45_000,
       });
 
       if (!extractionResponse.ok) {
@@ -338,12 +346,13 @@ export function useResumeAnalysis({
       setAnalysisStep("Generating live benchmarks and action plan...");
 
       const generateT0 = performance.now();
-      const generationResponse = await fetch("/api/generate-analysis", {
+      const generationResponse = await apiFetchWithTimeout("/api/generate-analysis", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         signal: controller.signal,
+        timeoutMs: 60_000,
         body: JSON.stringify({
           text,
           jobDescription,
@@ -409,7 +418,7 @@ export function useResumeAnalysis({
       setSharedChatMessages([buildPostAuditCopilotMessage(normalizedAnalysis.overallScore)]);
       saveToHistory(normalizedAnalysis, activeFile, jobDescription, null, text);
     } catch (err: any) {
-      if (err?.name === "AbortError" || controller.signal.aborted) {
+      if (isAbortError(err) || controller.signal.aborted) {
         return;
       }
       console.error("Analysis Error:", err);
@@ -441,11 +450,12 @@ export function useResumeAnalysis({
     setIsGeneratingRecDetail(true);
 
     try {
-      const response = await fetch("/api/expand-recommendation", {
+      const response = await apiFetchWithTimeout("/api/expand-recommendation", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
+        timeoutMs: 30_000,
         body: JSON.stringify({ recommendation, jobDescription }),
       });
 

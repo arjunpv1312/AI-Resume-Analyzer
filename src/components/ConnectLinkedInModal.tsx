@@ -17,7 +17,12 @@ import {
   Compass,
 } from "lucide-react";
 import { toSafeExternalHref } from "../utils/safeUrl";
-import { ApiRequestError, extractApiErrorMessage, parseApiErrorResponse } from "../utils/apiError";
+import {
+  apiFetchWithTimeout,
+  ApiRequestError,
+  extractApiErrorMessage,
+  parseApiErrorResponse,
+} from "../utils/apiError";
 
 interface ConnectLinkedInModalProps {
   isOpen: boolean;
@@ -223,8 +228,9 @@ export function ConnectLinkedInModal({
     }, 1200);
 
     try {
-      const response = await fetch("/api/linkedin/retrieve", {
+      const response = await apiFetchWithTimeout("/api/linkedin/retrieve", {
         method: "POST",
+        timeoutMs: 30_000,
         headers: {
           "Content-Type": "application/json",
           ...(accessToken.trim()
@@ -299,9 +305,10 @@ export function ConnectLinkedInModal({
     setRetrievalStatus("Performing verification against resume content...");
 
     try {
-      const response = await fetch("/api/linkedin/verify-trust", {
+      const response = await apiFetchWithTimeout("/api/linkedin/verify-trust", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        timeoutMs: 15_000,
         body: JSON.stringify({
           linkedinUrl: normalized,
           linkedinData: profileText.trim(),

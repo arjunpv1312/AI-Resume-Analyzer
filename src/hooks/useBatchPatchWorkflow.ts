@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { serializeResumeDataToText } from "./useAtsScoreEngine";
 import { applyPatchToSnapshot } from "../utils/resumePatch";
+import { apiFetchWithTimeout } from "../utils/apiError";
 import type { AtsResumeData } from "../utils/docxExport";
 import type { AnalysisResult, AtsChatMessage, AtsResumePatch } from "../types";
 
@@ -199,9 +200,10 @@ export function useBatchPatchWorkflow({
 
       if (!baseResume) {
         try {
-          const genRes = await fetch("/api/generate-ats-resume", {
+          const genRes = await apiFetchWithTimeout("/api/generate-ats-resume", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            timeoutMs: 45_000,
             body: JSON.stringify({
               resumeText: rawText,
               jobDescription,
@@ -231,9 +233,10 @@ export function useBatchPatchWorkflow({
       let scoreFallback = false;
 
       try {
-        const rescoreRes = await fetch("/api/ats-analyze-text", {
+        const rescoreRes = await apiFetchWithTimeout("/api/ats-analyze-text", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          timeoutMs: 15_000,
           body: JSON.stringify({
             resumeText: updatedPlainText,
             jobDescription,

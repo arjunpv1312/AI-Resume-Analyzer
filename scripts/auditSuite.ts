@@ -96,9 +96,13 @@ import { applyPatchToSnapshot } from "../src/utils/resumePatch";
 import { compactHistoryForStorage } from "../src/hooks/useSessionHistory";
 import { escapeCsvCell, buildAnalysisCsvContent } from "../src/hooks/useResumeExports";
 import {
+  apiFetchWithTimeout,
   ApiRequestError,
+  ApiTimeoutError,
+  DEFAULT_CLIENT_API_TIMEOUT_MS,
   extractApiErrorMessage,
   formatRecoveryMessage,
+  isAbortError,
   parseApiErrorResponse,
 } from "../src/utils/apiError";
 import {
@@ -2337,6 +2341,114 @@ async function runSuite() {
     });
     assert.equal(keyBomb.status, 400);
     assert.equal(keyBomb.json?.code, "PAYLOAD_BOUNDS_EXCEEDED");
+  });
+
+  await testCase("Reliability/ClientApiFetchTimeout", "apiFetchWithTimeout enforces deadlines, maps timeouts to ApiTimeoutError, preserves caller AbortSignal cancellation, and replaces raw fetch across UI/hooks", async () => {
+    assert.equal(DEFAULT_CLIENT_API_TIMEOUT_MS, 60_000);
+
+    // 1. Healthy fetch resolves with composed non-aborted signal
+    let capturedOkSignal: AbortSignal | undefined;
+    const okRes = await apiFetchWithTimeout("/api/health", {
+      timeoutMs: 250,
+      fetchFn: async (_input, init) => {
+        capturedOkSignal = init?.signal;
+        return new Response(JSON.stringify({ status: "ok" }), { status: 200 });
+      },
+    });
+    assert.equal(okRes.status, 200);
+    assert.equal(capturedOkSignal?.aborted, false);
+
+    // 2. Timeout triggers abort & ApiTimeoutError (distinguished from user cancellation)
+    let timeoutSignalAborted = false;
+    await assert.rejects(
+      () =>
+        apiFetchWithTimeout("/api/generate-analysis", {
+          timeoutMs: 35,
+          fetchFn: (_input, init) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener(
+                "abort",
+                () => {
+                  timeoutSignalAborted = true;
+                  reject(init.signal?.reason || new DOMException("Aborted", "AbortError"));
+                },
+                { once: true }
+              );
+            }),
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof ApiTimeoutError);
+        assert.equal(err.status, 504);
+        assert.equal(err.code, "CLIENT_TIMEOUT");
+        assert.equal(err.isTimeoutError, true);
+        assert.equal(isAbortError(err), false);
+        assert.ok(extractApiErrorMessage(err).includes("timed out"));
+        return true;
+      }
+    );
+    assert.equal(timeoutSignalAborted, true);
+
+    // 3. External caller cancellation propagates as AbortError without misclassifying as timeout
+    const callerController = new AbortController();
+    setTimeout(() => callerController.abort(new DOMException("Cancelled by user", "AbortError")), 20);
+    await assert.rejects(
+      () =>
+        apiFetchWithTimeout("/api/generate-analysis", {
+          timeoutMs: 5_000,
+          signal: callerController.signal,
+          fetchFn: (_input, init) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener(
+                "abort",
+                () => reject(init.signal?.reason || new DOMException("Aborted", "AbortError")),
+                { once: true }
+              );
+            }),
+        }),
+      (err: unknown) => isAbortError(err) && !(err instanceof ApiTimeoutError)
+    );
+
+    // 4. Pre-aborted external signal short-circuits before invoking fetchFn
+    const preAborted = new AbortController();
+    preAborted.abort(new DOMException("Pre-aborted", "AbortError"));
+    let ranFetch = false;
+    await assert.rejects(
+      () =>
+        apiFetchWithTimeout("/api/health", {
+          signal: preAborted.signal,
+          fetchFn: async () => {
+            ranFetch = true;
+            return new Response("{}");
+          },
+        }),
+      (err: unknown) => isAbortError(err)
+    );
+    assert.equal(ranFetch, false);
+
+    // 5. Codebase invariant: zero unguarded direct fetch(...) calls outside src/utils/apiError.ts
+    const walkTsFiles = (dir: string): string[] => {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      const files: string[] = [];
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          files.push(...walkTsFiles(full));
+        } else if (/\.(ts|tsx)$/.test(entry.name)) {
+          files.push(full);
+        }
+      }
+      return files;
+    };
+    const srcFiles = walkTsFiles(path.join(process.cwd(), "src"));
+    for (const filePath of srcFiles) {
+      if (filePath.endsWith(path.join("src", "utils", "apiError.ts"))) continue;
+      const content = fs.readFileSync(filePath, "utf-8");
+      assert.equal(
+        /\bfetch\s*\(/.test(content),
+        false,
+        `Found unguarded raw fetch() in ${path.relative(process.cwd(), filePath)}; use apiFetchWithTimeout instead`
+      );
+    }
   });
 
   // =========================================================================

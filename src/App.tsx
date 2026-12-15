@@ -34,6 +34,7 @@ import { LandingWorkspace, type PortfolioVerificationState } from "./components/
 import type { AnalysisHistoryItem } from "./components/SessionHistoryDrawer";
 import type { StickyNoteData, HighlightData } from "./components/PdfAnnotatorPanel";
 import { purgeBrowserSessionStorage } from "./utils/sessionPrivacy";
+import { apiFetchWithTimeout } from "./utils/apiError";
 import {
   AnalysisResult,
   AtsChatMessage,
@@ -276,9 +277,10 @@ export default function App() {
         // ignore
       }
 
-      const response = await fetch("/api/linkedin/verify-trust", {
+      const response = await apiFetchWithTimeout("/api/linkedin/verify-trust", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        timeoutMs: 15_000,
         body: JSON.stringify({
           linkedinUrl: targetUrl,
           linkedinData: targetData,
@@ -581,9 +583,10 @@ export default function App() {
     }
     setIsVerifyingPortfolio(true);
     try {
-      const res = await fetch("/api/verify-portfolio", {
+      const res = await apiFetchWithTimeout("/api/verify-portfolio", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        timeoutMs: 15_000,
         body: JSON.stringify({
           portfolioUrl: targetUrl,
           targetRole: result?.careerPath?.topRole || result?.targetRole || "",

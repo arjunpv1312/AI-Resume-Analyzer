@@ -200,3 +200,93 @@ export function extractApiErrorMessage(
   }
   return fallback;
 }
+
+export const DEFAULT_CLIENT_API_TIMEOUT_MS = 60_000;
+
+export class ApiTimeoutError extends ApiRequestError {
+  timeoutMs: number;
+  isTimeoutError = true;
+
+  constructor(timeoutMs: number) {
+    const seconds = Math.max(1, Math.round(timeoutMs / 1000));
+    const userMessage = `Request timed out after ${seconds}s. Please retry in a moment.`;
+    super({
+      status: 504,
+      code: "CLIENT_TIMEOUT",
+      message: userMessage,
+      userMessage,
+    });
+    this.name = "ApiTimeoutError";
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+export function isAbortError(err: unknown): boolean {
+  if (err instanceof ApiTimeoutError) return false;
+  return Boolean(err && typeof err === "object" && (err as { name?: string }).name === "AbortError");
+}
+
+export interface ApiFetchOptions extends RequestInit {
+  timeoutMs?: number;
+  fetchFn?: typeof fetch;
+}
+
+/**
+ * Executes a browser fetch request with a bounded deadline timeout while preserving
+ * caller-supplied AbortSignal cancellation and mapping timeout aborts to ApiTimeoutError.
+ */
+export async function apiFetchWithTimeout(
+  input: RequestInfo | URL,
+  options: ApiFetchOptions = {}
+): Promise<Response> {
+  const {
+    timeoutMs = DEFAULT_CLIENT_API_TIMEOUT_MS,
+    fetchFn,
+    signal: externalSignal,
+    ...requestInit
+  } = options;
+
+  const effectiveTimeout =
+    typeof timeoutMs === "number" && Number.isFinite(timeoutMs)
+      ? Math.max(10, Math.floor(timeoutMs))
+      : DEFAULT_CLIENT_API_TIMEOUT_MS;
+
+  if (externalSignal?.aborted) {
+    throw externalSignal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+  }
+
+  const controller = new AbortController();
+  let didTimeout = false;
+
+  const timer = setTimeout(() => {
+    didTimeout = true;
+    controller.abort(new DOMException("Client request timed out", "TimeoutError"));
+  }, effectiveTimeout);
+
+  const onExternalAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+  if (externalSignal) {
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+
+  const impl = fetchFn ?? fetch;
+
+  try {
+    return await impl(input, {
+      ...requestInit,
+      signal: controller.signal,
+    });
+  } catch (err: any) {
+    if (didTimeout && !externalSignal?.aborted) {
+      throw new ApiTimeoutError(effectiveTimeout);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+}
+

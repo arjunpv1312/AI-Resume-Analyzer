@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import type { AtsResumeData } from "../utils/docxExport";
+import { apiFetchWithTimeout } from "../utils/apiError";
 
 export interface SectionStrengthMetric {
   id: "contact" | "summary" | "experience" | "skills" | "education";
@@ -351,9 +352,10 @@ export function useAtsScoreEngine({
       try {
         lastAnalyzedTextRef.current = currentText;
 
-        const res = await fetch("/api/ats-analyze-text", {
+        const res = await apiFetchWithTimeout("/api/ats-analyze-text", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          timeoutMs: 12_000,
           body: JSON.stringify({
             resumeText: currentText,
             jobDescription,
