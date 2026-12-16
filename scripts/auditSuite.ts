@@ -1887,6 +1887,17 @@ async function runSuite() {
     assert.ok(resumeBuilderSrc.includes("<ResumeBuilderHeatmapTab"), "Missing ResumeBuilderHeatmapTab mount in ResumeBuilderModal.tsx");
     assert.ok(resumeBuilderSrc.includes("<ResumeBuilderSectionEditorTab"), "Missing ResumeBuilderSectionEditorTab mount in ResumeBuilderModal.tsx");
 
+    const linkedinModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/LinkedInVerificationModal.tsx"), "utf-8");
+    const linkedinSectionsSrc = fs.readFileSync(path.join(repoRoot, "src/components/LinkedInVerificationSections.tsx"), "utf-8");
+    assert.ok(linkedinModalSrc.includes("<VerificationScoreBanner"), "Missing VerificationScoreBanner mount in LinkedInVerificationModal.tsx");
+    assert.ok(linkedinModalSrc.includes("<TrustWeightControlsPanel"), "Missing TrustWeightControlsPanel mount in LinkedInVerificationModal.tsx");
+    assert.ok(linkedinModalSrc.includes("<TrustAuditTrendChartPanel"), "Missing TrustAuditTrendChartPanel mount in LinkedInVerificationModal.tsx");
+    assert.ok(linkedinModalSrc.includes("<LinkedInProfileInputsCard"), "Missing LinkedInProfileInputsCard mount in LinkedInVerificationModal.tsx");
+    assert.ok(linkedinModalSrc.includes("<TrustVectorBreakdownGrid"), "Missing TrustVectorBreakdownGrid mount in LinkedInVerificationModal.tsx");
+    assert.ok(linkedinModalSrc.includes("<VerificationAuditChecklist"), "Missing VerificationAuditChecklist mount in LinkedInVerificationModal.tsx");
+    assert.ok(linkedinSectionsSrc.includes('htmlFor="linkedin-public-profile-url"'), "Missing htmlFor binding on LinkedIn URL field");
+    assert.ok(linkedinSectionsSrc.includes('htmlFor="linkedin-profile-text-input"'), "Missing htmlFor binding on LinkedIn profile textarea");
+
     const pdfPreviewSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfExportPreviewModal.tsx"), "utf-8");
     const pdfTemplatesSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfPreviewTemplates.tsx"), "utf-8");
     assert.ok(pdfPreviewSrc.includes("<PdfPreviewTemplates"), "Missing PdfPreviewTemplates mount in PdfExportPreviewModal.tsx");
