@@ -1834,11 +1834,16 @@ async function runSuite() {
   await testCase("A11y/SemanticControls", "Workspace tabs and modal drawers expose ARIA tablist/dialog roles and keyboard support", () => {
     const repoRoot = process.cwd();
     const appSrc = fs.readFileSync(path.join(repoRoot, "src/App.tsx"), "utf-8");
+    const headerSrc = fs.readFileSync(path.join(repoRoot, "src/components/WorkspaceDashboardHeader.tsx"), "utf-8");
     const tabsSrc = fs.readFileSync(path.join(repoRoot, "src/components/WorkspaceTabsSection.tsx"), "utf-8");
     const overlaySrc = fs.readFileSync(path.join(repoRoot, "src/components/WorkspaceOverlayHost.tsx"), "utf-8");
 
+    assert.ok(appSrc.includes("<WorkspaceDashboardHeader"), "Missing WorkspaceDashboardHeader mount in src/App.tsx");
     assert.ok(appSrc.includes("<WorkspaceTabsSection"), "Missing WorkspaceTabsSection mount in src/App.tsx");
     assert.ok(appSrc.includes("<WorkspaceOverlayHost"), "Missing WorkspaceOverlayHost mount in src/App.tsx");
+    assert.ok(headerSrc.includes('aria-label="Draft name"'), "Missing accessible draft name input label in WorkspaceDashboardHeader.tsx");
+    assert.ok(headerSrc.includes('aria-label="New Analysis"'), "Missing accessible New Analysis button label in WorkspaceDashboardHeader.tsx");
+    assert.ok(headerSrc.includes("aria-pressed={isExecutiveMode}"), "Missing aria-pressed on Executive Brief toggle in WorkspaceDashboardHeader.tsx");
     assert.ok(overlaySrc.includes("<SessionHistoryDrawer"), "Missing SessionHistoryDrawer mount in WorkspaceOverlayHost.tsx");
     assert.ok(overlaySrc.includes("<AtsCopilotChat"), "Missing AtsCopilotChat mount in WorkspaceOverlayHost.tsx");
 
