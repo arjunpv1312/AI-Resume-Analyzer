@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useReactToPrint } from "react-to-print";
 import {
   X,
@@ -74,6 +74,15 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
         : "Creative_Impact"
     }_ATS_Report`,
   });
+
+  useEffect(() => {
+    if (!isOpen || !result) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, result, onClose]);
 
   if (!isOpen || !result) return null;
 
@@ -166,19 +175,29 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[140] flex items-center justify-center p-3 md:p-6 bg-black/75 backdrop-blur-md overflow-hidden">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[140] flex items-center justify-center p-3 md:p-6 bg-black/75 backdrop-blur-md overflow-hidden"
+    >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pdf-export-preview-title"
+        onClick={(e) => e.stopPropagation()}
         className="max-w-6xl w-full h-[92vh] bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden text-zinc-900 dark:text-zinc-100"
       >
           {/* Header */}
           <div className="px-6 py-4 bg-white dark:bg-[#111116] border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-2xl bg-violet-50 dark:bg-violet-950/60 border border-violet-200 dark:border-violet-800 flex items-center justify-center text-violet-700 dark:text-violet-400">
-                <Printer className="w-5 h-5" />
+                <Printer className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-black font-display tracking-tight text-zinc-950 dark:text-white">
+                  <h3
+                    id="pdf-export-preview-title"
+                    className="text-lg font-black font-display tracking-tight text-zinc-950 dark:text-white"
+                  >
                     PDF Export Preview
                   </h3>
                   <span className="px-2.5 py-0.5 rounded-full bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[10px] font-black uppercase tracking-wider border border-violet-200 dark:border-violet-800">
@@ -198,7 +217,7 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                 className="h-9 w-9 rounded-xl bg-zinc-100 dark:bg-[#16161d] hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors flex items-center justify-center cursor-pointer"
                 aria-label="Close modal"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -211,10 +230,10 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                 {/* 1. Export Template Selector */}
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
-                      <Layout className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
+                    <span className="text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
+                      <Layout className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" aria-hidden="true" />
                       <span>Export Template</span>
-                    </label>
+                    </span>
                     <span className="text-[10px] text-violet-700 dark:text-violet-400 font-mono font-bold uppercase">
                       {exportTemplate === "modern-executive"
                         ? "Modern Executive"
@@ -228,6 +247,7 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                     {/* Option 1: Modern Executive */}
                     <button
                       type="button"
+                      aria-pressed={exportTemplate === "modern-executive"}
                       onClick={() => setExportTemplate("modern-executive")}
                       className={`p-2.5 rounded-2xl border text-left transition-all flex items-start justify-between cursor-pointer group ${
                         exportTemplate === "modern-executive"
@@ -271,6 +291,7 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                     {/* Option 2: Minimalist ATS */}
                     <button
                       type="button"
+                      aria-pressed={exportTemplate === "minimalist-ats"}
                       onClick={() => setExportTemplate("minimalist-ats")}
                       className={`p-2.5 rounded-2xl border text-left transition-all flex items-start justify-between cursor-pointer group ${
                         exportTemplate === "minimalist-ats"
@@ -314,6 +335,7 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                     {/* Option 3: Creative Impact */}
                     <button
                       type="button"
+                      aria-pressed={exportTemplate === "creative-impact"}
                       onClick={() => setExportTemplate("creative-impact")}
                       className={`p-2.5 rounded-2xl border text-left transition-all flex items-start justify-between cursor-pointer group ${
                         exportTemplate === "creative-impact"
@@ -364,10 +386,14 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                   </h4>
 
                   <div className="space-y-2">
-                    <label className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
+                    <label
+                      htmlFor="pdf-candidate-display-name"
+                      className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-300"
+                    >
                       Candidate Display Name
                     </label>
                     <input
+                      id="pdf-candidate-display-name"
                       type="text"
                       value={customName}
                       onChange={(e) => setCustomName(e.target.value)}
@@ -378,12 +404,13 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
 
                   {exportTemplate !== "minimalist-ats" && (
                     <div className="space-y-2">
-                      <label className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
+                      <span className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 block">
                         Visual Accent Palette
-                      </label>
+                      </span>
                       <div className="grid grid-cols-3 gap-2">
                         <button
                           type="button"
+                          aria-pressed={reportTheme === "violet"}
                           onClick={() => setReportTheme("violet")}
                           className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                             reportTheme === "violet"
@@ -395,6 +422,7 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                         </button>
                         <button
                           type="button"
+                          aria-pressed={reportTheme === "obsidian"}
                           onClick={() => setReportTheme("obsidian")}
                           className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                             reportTheme === "obsidian"
@@ -406,6 +434,7 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                         </button>
                         <button
                           type="button"
+                          aria-pressed={reportTheme === "mono"}
                           onClick={() => setReportTheme("mono")}
                           className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                             reportTheme === "mono"
@@ -425,9 +454,12 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                   <div className="flex items-center justify-between">
                     <div>
                       <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-950 dark:text-white flex items-center gap-1.5">
-                        <Sliders className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
+                        <Sliders className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" aria-hidden="true" />
                         <span>Export Settings</span>
-                        <span className="px-2 py-0.5 rounded-full bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[9px] font-mono font-bold uppercase border border-violet-200 dark:border-violet-800">
+                        <span
+                          aria-live="polite"
+                          className="px-2 py-0.5 rounded-full bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[9px] font-mono font-bold uppercase border border-violet-200 dark:border-violet-800"
+                        >
                           {selectedCount}/8 Active
                         </span>
                       </h4>
@@ -443,7 +475,7 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                       >
                         All
                       </button>
-                      <span className="text-zinc-400 dark:text-zinc-600">|</span>
+                      <span className="text-zinc-400 dark:text-zinc-600" aria-hidden="true">|</span>
                       <button
                         type="button"
                         onClick={() => toggleAll(false)}
@@ -455,189 +487,99 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                   </div>
 
                   <div className="space-y-2">
-                    {/* 1. Summary */}
-                    <label
-                      onClick={() => setIncludeSummary(!includeSummary)}
-                      className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
-                        includeSummary
-                          ? "bg-violet-50 dark:bg-violet-950/30 border-violet-300 dark:border-violet-800 text-violet-950 dark:text-violet-200"
-                          : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <FileText className={`w-4 h-4 ${includeSummary ? "text-violet-600 dark:text-violet-400" : "text-zinc-400 dark:text-zinc-600"}`} />
-                        <div>
-                          <span className="text-xs font-bold block">1. Executive Summary</span>
-                          <span className="text-[10px] text-zinc-500 dark:text-zinc-400">Holistic match summary & position thesis</span>
+                    {[
+                      {
+                        label: "1. Executive Summary",
+                        hint: "Holistic match summary & position thesis",
+                        checked: includeSummary,
+                        onToggle: () => setIncludeSummary(!includeSummary),
+                        Icon: FileText,
+                      },
+                      {
+                        label: "2. Professional Experience",
+                        hint: "Career history, quantified achievements & impact",
+                        checked: includeExperience,
+                        onToggle: () => setIncludeExperience(!includeExperience),
+                        Icon: Briefcase,
+                      },
+                      {
+                        label: "3. Education & Credentials",
+                        hint: "Academic degrees, institutions & certifications",
+                        checked: includeEducation,
+                        onToggle: () => setIncludeEducation(!includeEducation),
+                        Icon: GraduationCap,
+                      },
+                      {
+                        label: "4. Core Benchmarks & ATS Scores",
+                        hint: "Overall score, ATS parseability & metrics",
+                        checked: includeBenchmarks,
+                        onToggle: () => setIncludeBenchmarks(!includeBenchmarks),
+                        Icon: Target,
+                      },
+                      {
+                        label: "5. Skill Gap Analysis",
+                        hint: "Missing JD keywords & priority skills",
+                        checked: includeSkills,
+                        onToggle: () => setIncludeSkills(!includeSkills),
+                        Icon: Wand2,
+                      },
+                      {
+                        label: "6. Career Trajectory & Pivots",
+                        hint: "Target role match & alternative pivots",
+                        checked: includeTrajectory,
+                        onToggle: () => setIncludeTrajectory(!includeTrajectory),
+                        Icon: TrendingUp,
+                      },
+                      {
+                        label: "7. Optimization Checklist",
+                        hint: "Headline remedies & formatting plan",
+                        checked: includeChecklist,
+                        onToggle: () => setIncludeChecklist(!includeChecklist),
+                        Icon: CheckCircle2,
+                      },
+                      {
+                        label: "8. LinkedIn Credibility Audit",
+                        hint: "Cross-vector profile trust score",
+                        checked: includeLinkedIn,
+                        onToggle: () => setIncludeLinkedIn(!includeLinkedIn),
+                        Icon: ShieldCheck,
+                      },
+                    ].map(({ label, hint, checked, onToggle, Icon }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        role="switch"
+                        aria-checked={checked}
+                        onClick={onToggle}
+                        className={`w-full text-left flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
+                          checked
+                            ? "bg-violet-50 dark:bg-violet-950/30 border-violet-300 dark:border-violet-800 text-violet-950 dark:text-violet-200"
+                            : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <Icon
+                            className={`w-4 h-4 ${
+                              checked
+                                ? "text-violet-600 dark:text-violet-400"
+                                : "text-zinc-400 dark:text-zinc-600"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <div>
+                            <span className="text-xs font-bold block">{label}</span>
+                            <span className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                              {hint}
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                      {includeSummary ? (
-                        <CheckSquare className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                      ) : (
-                        <Square className="w-4 h-4 text-zinc-400 dark:text-zinc-600" />
-                      )}
-                    </label>
-
-                    {/* 2. Experience / Work History */}
-                    <label
-                      onClick={() => setIncludeExperience(!includeExperience)}
-                      className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
-                        includeExperience
-                          ? "bg-violet-50 dark:bg-violet-950/30 border-violet-300 dark:border-violet-800 text-violet-950 dark:text-violet-200"
-                          : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <Briefcase className={`w-4 h-4 ${includeExperience ? "text-violet-600 dark:text-violet-400" : "text-zinc-400 dark:text-zinc-600"}`} />
-                        <div>
-                          <span className="text-xs font-bold block">2. Professional Experience</span>
-                          <span className="text-[10px] text-zinc-500 dark:text-zinc-400">Career history, quantified achievements & impact</span>
-                        </div>
-                      </div>
-                      {includeExperience ? (
-                        <CheckSquare className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                      ) : (
-                        <Square className="w-4 h-4 text-zinc-400 dark:text-zinc-600" />
-                      )}
-                    </label>
-
-                    {/* 3. Education & Credentials */}
-                    <label
-                      onClick={() => setIncludeEducation(!includeEducation)}
-                      className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
-                        includeEducation
-                          ? "bg-violet-50 dark:bg-violet-950/30 border-violet-300 dark:border-violet-800 text-violet-950 dark:text-violet-200"
-                          : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <GraduationCap className={`w-4 h-4 ${includeEducation ? "text-violet-600 dark:text-violet-400" : "text-zinc-400 dark:text-zinc-600"}`} />
-                        <div>
-                          <span className="text-xs font-bold block">3. Education & Credentials</span>
-                          <span className="text-[10px] text-zinc-500 dark:text-zinc-400">Academic degrees, institutions & certifications</span>
-                        </div>
-                      </div>
-                      {includeEducation ? (
-                        <CheckSquare className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                      ) : (
-                        <Square className="w-4 h-4 text-zinc-400 dark:text-zinc-600" />
-                      )}
-                    </label>
-
-                    {/* 4. Benchmarks */}
-                    <label
-                      onClick={() => setIncludeBenchmarks(!includeBenchmarks)}
-                      className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
-                        includeBenchmarks
-                          ? "bg-violet-50 dark:bg-violet-950/30 border-violet-300 dark:border-violet-800 text-violet-950 dark:text-violet-200"
-                          : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <Target className={`w-4 h-4 ${includeBenchmarks ? "text-violet-600 dark:text-violet-400" : "text-zinc-400 dark:text-zinc-600"}`} />
-                        <div>
-                          <span className="text-xs font-bold block">4. Core Benchmarks & ATS Scores</span>
-                          <span className="text-[10px] text-zinc-500 dark:text-zinc-400">Overall score, ATS parseability & metrics</span>
-                        </div>
-                      </div>
-                      {includeBenchmarks ? (
-                        <CheckSquare className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                      ) : (
-                        <Square className="w-4 h-4 text-zinc-400 dark:text-zinc-600" />
-                      )}
-                    </label>
-
-                    {/* 5. Skills */}
-                    <label
-                      onClick={() => setIncludeSkills(!includeSkills)}
-                      className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
-                        includeSkills
-                          ? "bg-violet-50 dark:bg-violet-950/30 border-violet-300 dark:border-violet-800 text-violet-950 dark:text-violet-200"
-                          : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <Wand2 className={`w-4 h-4 ${includeSkills ? "text-violet-600 dark:text-violet-400" : "text-zinc-400 dark:text-zinc-600"}`} />
-                        <div>
-                          <span className="text-xs font-bold block">5. Skill Gap Analysis</span>
-                          <span className="text-[10px] text-zinc-500 dark:text-zinc-400">Missing JD keywords & priority skills</span>
-                        </div>
-                      </div>
-                      {includeSkills ? (
-                        <CheckSquare className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                      ) : (
-                        <Square className="w-4 h-4 text-zinc-400 dark:text-zinc-600" />
-                      )}
-                    </label>
-
-                    {/* 6. Trajectory */}
-                    <label
-                      onClick={() => setIncludeTrajectory(!includeTrajectory)}
-                      className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
-                        includeTrajectory
-                          ? "bg-violet-50 dark:bg-violet-950/30 border-violet-300 dark:border-violet-800 text-violet-950 dark:text-violet-200"
-                          : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <TrendingUp className={`w-4 h-4 ${includeTrajectory ? "text-violet-600 dark:text-violet-400" : "text-zinc-400 dark:text-zinc-600"}`} />
-                        <div>
-                          <span className="text-xs font-bold block">6. Career Trajectory & Pivots</span>
-                          <span className="text-[10px] text-zinc-500 dark:text-zinc-400">Target role match & alternative pivots</span>
-                        </div>
-                      </div>
-                      {includeTrajectory ? (
-                        <CheckSquare className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                      ) : (
-                        <Square className="w-4 h-4 text-zinc-400 dark:text-zinc-600" />
-                      )}
-                    </label>
-
-                    {/* 7. Checklist */}
-                    <label
-                      onClick={() => setIncludeChecklist(!includeChecklist)}
-                      className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
-                        includeChecklist
-                          ? "bg-violet-50 dark:bg-violet-950/30 border-violet-300 dark:border-violet-800 text-violet-950 dark:text-violet-200"
-                          : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <CheckCircle2 className={`w-4 h-4 ${includeChecklist ? "text-violet-600 dark:text-violet-400" : "text-zinc-400 dark:text-zinc-600"}`} />
-                        <div>
-                          <span className="text-xs font-bold block">7. Optimization Checklist</span>
-                          <span className="text-[10px] text-zinc-500 dark:text-zinc-400">Headline remedies & formatting plan</span>
-                        </div>
-                      </div>
-                      {includeChecklist ? (
-                        <CheckSquare className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                      ) : (
-                        <Square className="w-4 h-4 text-zinc-400 dark:text-zinc-600" />
-                      )}
-                    </label>
-
-                    {/* 8. LinkedIn */}
-                    <label
-                      onClick={() => setIncludeLinkedIn(!includeLinkedIn)}
-                      className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
-                        includeLinkedIn
-                          ? "bg-violet-50 dark:bg-violet-950/30 border-violet-300 dark:border-violet-800 text-violet-950 dark:text-violet-200"
-                          : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <ShieldCheck className={`w-4 h-4 ${includeLinkedIn ? "text-violet-600 dark:text-violet-400" : "text-zinc-400 dark:text-zinc-600"}`} />
-                        <div>
-                          <span className="text-xs font-bold block">8. LinkedIn Credibility Audit</span>
-                          <span className="text-[10px] text-zinc-500 dark:text-zinc-400">Cross-vector profile trust score</span>
-                        </div>
-                      </div>
-                      {includeLinkedIn ? (
-                        <CheckSquare className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                      ) : (
-                        <Square className="w-4 h-4 text-zinc-400 dark:text-zinc-600" />
-                      )}
-                    </label>
+                        {checked ? (
+                          <CheckSquare className="w-4 h-4 text-violet-600 dark:text-violet-400" aria-hidden="true" />
+                        ) : (
+                          <Square className="w-4 h-4 text-zinc-400 dark:text-zinc-600" aria-hidden="true" />
+                        )}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>

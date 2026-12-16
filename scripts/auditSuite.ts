@@ -1870,6 +1870,8 @@ async function runSuite() {
       "src/components/ShareTrustScoreModal.tsx",
       "src/components/HistoryComparisonModal.tsx",
       "src/components/EngineTraceDrawer.tsx",
+      "src/components/PdfExportPreviewModal.tsx",
+      "src/components/TrustScoreWalkthroughTooltip.tsx",
     ]) {
       const compSrc = fs.readFileSync(path.join(repoRoot, comp), "utf-8");
       assert.ok(compSrc.includes('role="dialog"'), `Missing role="dialog" in ${comp}`);
@@ -1877,6 +1879,11 @@ async function runSuite() {
       assert.ok(compSrc.includes("aria-labelledby="), `Missing aria-labelledby in ${comp}`);
       assert.ok(compSrc.includes('"Escape"'), `Missing Escape-key dismissal in ${comp}`);
     }
+
+    const pdfPreviewSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfExportPreviewModal.tsx"), "utf-8");
+    assert.ok(pdfPreviewSrc.includes('role="switch"'), "Missing switch role on section toggles in PdfExportPreviewModal.tsx");
+    assert.ok(pdfPreviewSrc.includes("aria-checked={checked}"), "Missing aria-checked on section switches in PdfExportPreviewModal.tsx");
+    assert.ok(pdfPreviewSrc.includes('htmlFor="pdf-candidate-display-name"'), "Missing label htmlFor binding in PdfExportPreviewModal.tsx");
 
     const guideModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/AtsGuideModal.tsx"), "utf-8");
     assert.ok(guideModalSrc.includes('role="dialog"'), "Missing role=dialog in AtsGuideModal.tsx");
@@ -1890,6 +1897,7 @@ async function runSuite() {
       "src/components/ResumeBuilderModal.tsx",
       "src/components/ShareTrustScoreModal.tsx",
       "src/components/HistoryComparisonModal.tsx",
+      "src/components/PdfExportPreviewModal.tsx",
     ]) {
       const compSrc = fs.readFileSync(path.join(repoRoot, liveComp), "utf-8");
       assert.ok(compSrc.includes("aria-live="), `Missing aria-live announcement region in ${liveComp}`);

@@ -140,17 +140,18 @@ export const TrustScoreWalkthroughTooltip: React.FC<
         key="trust-walkthrough-card"
         role="dialog"
         aria-modal="true"
-        aria-label="Verified Credibility Walkthrough"
+        aria-labelledby="trust-walkthrough-title"
         onClick={(e) => e.stopPropagation()}
         className="relative max-w-lg w-full bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 sm:p-7 shadow-2xl text-zinc-950 dark:text-white z-[135] overflow-hidden"
       >
           <button
             type="button"
             onClick={handleDismiss}
+            aria-label="Dismiss walkthrough"
             className="absolute top-5 right-5 p-2 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer"
             title="Dismiss walkthrough"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
 
           {/* Header Metadata */}
@@ -174,7 +175,10 @@ export const TrustScoreWalkthroughTooltip: React.FC<
                   <ShieldCheck className="w-6 h-6" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-zinc-950 dark:text-white font-display tracking-tight flex items-center gap-2">
+                  <h3
+                    id="trust-walkthrough-title"
+                    className="text-lg font-bold text-zinc-950 dark:text-white font-display tracking-tight flex items-center gap-2"
+                  >
                     <span>Verification Complete</span>
                     <span className="font-mono tabular-nums text-violet-700 dark:text-violet-300">
                       {effectiveScore}%
@@ -221,7 +225,10 @@ export const TrustScoreWalkthroughTooltip: React.FC<
                   <ImageIcon className="w-6 h-6" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-zinc-950 dark:text-white font-display tracking-tight">
+                  <h3
+                    id="trust-walkthrough-title"
+                    className="text-lg font-bold text-zinc-950 dark:text-white font-display tracking-tight"
+                  >
                     Social Card & Embed Formats
                   </h3>
                   <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 leading-relaxed">
