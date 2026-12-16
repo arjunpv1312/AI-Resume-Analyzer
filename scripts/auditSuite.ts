@@ -1881,6 +1881,11 @@ async function runSuite() {
     }
 
     const pdfPreviewSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfExportPreviewModal.tsx"), "utf-8");
+    const pdfTemplatesSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfPreviewTemplates.tsx"), "utf-8");
+    assert.ok(pdfPreviewSrc.includes("<PdfPreviewTemplates"), "Missing PdfPreviewTemplates mount in PdfExportPreviewModal.tsx");
+    assert.ok(pdfTemplatesSrc.includes("export const PdfPreviewTemplates"), "Missing PdfPreviewTemplates export in PdfPreviewTemplates.tsx");
+    assert.ok(pdfTemplatesSrc.includes('exportTemplate === "modern-executive"'), "Missing modern-executive branch in PdfPreviewTemplates.tsx");
+    assert.ok(pdfTemplatesSrc.includes('exportTemplate === "minimalist-ats"'), "Missing minimalist-ats branch in PdfPreviewTemplates.tsx");
     assert.ok(pdfPreviewSrc.includes('role="switch"'), "Missing switch role on section toggles in PdfExportPreviewModal.tsx");
     assert.ok(pdfPreviewSrc.includes("aria-checked={checked}"), "Missing aria-checked on section switches in PdfExportPreviewModal.tsx");
     assert.ok(pdfPreviewSrc.includes('htmlFor="pdf-candidate-display-name"'), "Missing label htmlFor binding in PdfExportPreviewModal.tsx");
