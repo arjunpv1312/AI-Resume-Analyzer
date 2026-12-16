@@ -1846,6 +1846,10 @@ async function runSuite() {
     assert.ok(headerSrc.includes("aria-pressed={isExecutiveMode}"), "Missing aria-pressed on Executive Brief toggle in WorkspaceDashboardHeader.tsx");
     assert.ok(overlaySrc.includes("<SessionHistoryDrawer"), "Missing SessionHistoryDrawer mount in WorkspaceOverlayHost.tsx");
     assert.ok(overlaySrc.includes("<AtsCopilotChat"), "Missing AtsCopilotChat mount in WorkspaceOverlayHost.tsx");
+    assert.ok(overlaySrc.includes('id="ats-copilot-drawer"'), "Missing ats-copilot-drawer id in WorkspaceOverlayHost.tsx");
+    assert.ok(overlaySrc.includes('aria-labelledby="ats-copilot-drawer-title"'), "Missing ats-copilot-drawer aria-labelledby in WorkspaceOverlayHost.tsx");
+    assert.ok(overlaySrc.includes("aria-expanded={isCopilotDrawerOpen}"), "Missing aria-expanded on copilot drawer trigger");
+    assert.ok(overlaySrc.includes('"Escape"'), "Missing Escape-key dismissal for floating copilot drawer");
 
     assert.ok(tabsSrc.includes('role="tablist"'), "Missing ARIA tablist in src/components/WorkspaceTabsSection.tsx");
     assert.ok(tabsSrc.includes('role="tab"'), "Missing ARIA tab role in src/components/WorkspaceTabsSection.tsx");
@@ -1865,6 +1869,7 @@ async function runSuite() {
       "src/components/ResumeBuilderModal.tsx",
       "src/components/ShareTrustScoreModal.tsx",
       "src/components/HistoryComparisonModal.tsx",
+      "src/components/EngineTraceDrawer.tsx",
     ]) {
       const compSrc = fs.readFileSync(path.join(repoRoot, comp), "utf-8");
       assert.ok(compSrc.includes('role="dialog"'), `Missing role="dialog" in ${comp}`);
@@ -1873,7 +1878,13 @@ async function runSuite() {
       assert.ok(compSrc.includes('"Escape"'), `Missing Escape-key dismissal in ${comp}`);
     }
 
+    const guideModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/AtsGuideModal.tsx"), "utf-8");
+    assert.ok(guideModalSrc.includes('role="dialog"'), "Missing role=dialog in AtsGuideModal.tsx");
+    assert.ok(guideModalSrc.includes('aria-modal="true"'), "Missing aria-modal=true in AtsGuideModal.tsx");
+    assert.ok(guideModalSrc.includes('aria-labelledby="ats-guide-modal-title"'), "Missing aria-labelledby in AtsGuideModal.tsx");
+
     for (const liveComp of [
+      "src/components/PurgeAndGuideModals.tsx",
       "src/components/ConnectLinkedInModal.tsx",
       "src/components/LinkedInVerificationModal.tsx",
       "src/components/ResumeBuilderModal.tsx",

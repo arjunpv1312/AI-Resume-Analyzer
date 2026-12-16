@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from "react";
+import React, { lazy, Suspense, useEffect } from "react";
 import { Bot, Wand2, X } from "lucide-react";
 import { PanelErrorBoundary } from "./AppErrorBoundary";
 import { LazyPanelFallback } from "./WorkspaceTabsSection";
@@ -214,6 +214,15 @@ export const WorkspaceOverlayHost: React.FC<WorkspaceOverlayHostProps> = ({
     linkedInTrustReport?.candidateName ||
     (file ? file.name.replace(/\.[^/.]+$/, "") : "Candidate");
 
+  useEffect(() => {
+    if (!result || isResumeBuilderOpen || !isCopilotDrawerOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseCopilotDrawer();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [result, isResumeBuilderOpen, isCopilotDrawerOpen, onCloseCopilotDrawer]);
+
   return (
     <>
       {/* Connect LinkedIn Profile Modal */}
@@ -374,12 +383,14 @@ export const WorkspaceOverlayHost: React.FC<WorkspaceOverlayHostProps> = ({
         <>
           <button
             type="button"
+            aria-expanded={isCopilotDrawerOpen}
+            aria-controls="ats-copilot-drawer"
             onClick={onToggleCopilotDrawer}
             className="fixed bottom-6 left-6 z-[180] flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white/95 dark:bg-[#111116]/95 hover:bg-zinc-50 dark:hover:bg-zinc-900 border border-purple-500/35 text-zinc-950 dark:text-white shadow-2xl transition-colors duration-150 cursor-pointer"
             title="Open ATS Gap Copilot to inspect what is missing and apply 1-click resume fixes"
           >
             <div className="w-7 h-7 rounded-lg bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-[#7e22ce] dark:text-purple-400">
-              <Bot className="w-4 h-4" />
+              <Bot className="w-4 h-4" aria-hidden="true" />
             </div>
             <div className="text-left">
               <div className="text-xs font-bold leading-tight text-zinc-950 dark:text-white">
@@ -392,11 +403,17 @@ export const WorkspaceOverlayHost: React.FC<WorkspaceOverlayHostProps> = ({
           </button>
 
           {isCopilotDrawerOpen && (
-            <div className="fixed bottom-20 left-6 z-[190] w-[420px] max-w-[calc(100vw-3rem)] h-[600px] max-h-[calc(100vh-7rem)] rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111116] shadow-2xl overflow-hidden flex flex-col">
+            <div
+              id="ats-copilot-drawer"
+              role="dialog"
+              aria-modal="false"
+              aria-labelledby="ats-copilot-drawer-title"
+              className="fixed bottom-20 left-6 z-[190] w-[420px] max-w-[calc(100vw-3rem)] h-[600px] max-h-[calc(100vh-7rem)] rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111116] shadow-2xl overflow-hidden flex flex-col"
+            >
               <div className="px-4 py-2.5 bg-zinc-50 dark:bg-zinc-900/90 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2 text-xs font-bold text-zinc-950 dark:text-white">
-                  <Wand2 className="w-3.5 h-3.5 text-[#7e22ce] dark:text-purple-400" />
-                  <span>Synchronized ATS Gap Copilot</span>
+                  <Wand2 className="w-3.5 h-3.5 text-[#7e22ce] dark:text-purple-400" aria-hidden="true" />
+                  <span id="ats-copilot-drawer-title">Synchronized ATS Gap Copilot</span>
                 </div>
                 <button
                   type="button"
@@ -404,7 +421,7 @@ export const WorkspaceOverlayHost: React.FC<WorkspaceOverlayHostProps> = ({
                   className="p-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors duration-150 cursor-pointer"
                   aria-label="Close ATS Gap Copilot Drawer"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
               <div className="flex-1 min-h-0">

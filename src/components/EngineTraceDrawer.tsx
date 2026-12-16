@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { CheckCircle2, Clock, Cpu, ShieldCheck, Terminal, X } from "lucide-react";
 import type { EngineTraceEntry } from "../types";
 
@@ -17,6 +17,15 @@ export const EngineTraceDrawer: React.FC<EngineTraceDrawerProps> = ({
   clientTraces = [],
   attestationDigest,
 }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const combinedTraces = [...clientTraces, ...serverTraces];
@@ -28,7 +37,7 @@ export const EngineTraceDrawer: React.FC<EngineTraceDrawerProps> = ({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Analysis Engine Trace Log"
+      aria-labelledby="engine-trace-drawer-title"
     >
       <div
         className="w-full max-w-xl h-full bg-white dark:bg-[#09090b] border-l border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col"
@@ -37,10 +46,13 @@ export const EngineTraceDrawer: React.FC<EngineTraceDrawerProps> = ({
         <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="h-9 w-9 rounded-xl bg-[#4c1d95]/15 border border-[#4c1d95]/30 flex items-center justify-center text-[#7e22ce] dark:text-purple-300">
-              <Terminal className="w-4 h-4" />
+              <Terminal className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="text-sm font-black uppercase tracking-wider text-zinc-950 dark:text-white">
+              <h3
+                id="engine-trace-drawer-title"
+                className="text-sm font-black uppercase tracking-wider text-zinc-950 dark:text-white"
+              >
                 Analysis Engine Trace Log
               </h3>
               <p className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
@@ -55,7 +67,7 @@ export const EngineTraceDrawer: React.FC<EngineTraceDrawerProps> = ({
             className="p-2 rounded-xl text-zinc-500 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors duration-150 cursor-pointer"
             aria-label="Close Engine Trace Log"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 

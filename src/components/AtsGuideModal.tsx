@@ -9,16 +9,23 @@ export function AtsGuideModal({ isOpen, onClose }: AtsGuideModalProps) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/75 backdrop-blur-sm overflow-y-auto">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/75 backdrop-blur-sm overflow-y-auto"
+    >
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Resume Formatting Protocol"
+        aria-labelledby="ats-guide-modal-title"
+        onClick={(e) => e.stopPropagation()}
         className="max-w-4xl w-full bg-white dark:bg-[#111116] rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-8 md:p-12 space-y-8 my-auto"
       >
         <div className="flex justify-between items-start gap-4">
           <div>
-            <h3 className="text-3xl font-black text-zinc-950 dark:text-white font-display tracking-tight mb-1">
+            <h3
+              id="ats-guide-modal-title"
+              className="text-3xl font-black text-zinc-950 dark:text-white font-display tracking-tight mb-1"
+            >
               Resume Formatting Guide
             </h3>
             <p className="text-zinc-500 dark:text-zinc-400 text-xs font-bold uppercase tracking-widest">
@@ -31,7 +38,7 @@ export function AtsGuideModal({ isOpen, onClose }: AtsGuideModalProps) {
             aria-label="Close Formatting Guide"
             className="h-10 w-10 bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-full flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer shrink-0"
           >
-            <XCircle className="h-5 w-5" />
+            <XCircle className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
