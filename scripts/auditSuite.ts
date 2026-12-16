@@ -1898,6 +1898,11 @@ async function runSuite() {
     assert.ok(linkedinSectionsSrc.includes('htmlFor="linkedin-public-profile-url"'), "Missing htmlFor binding on LinkedIn URL field");
     assert.ok(linkedinSectionsSrc.includes('htmlFor="linkedin-profile-text-input"'), "Missing htmlFor binding on LinkedIn profile textarea");
 
+    const badgeCardSrc = fs.readFileSync(path.join(repoRoot, "src/components/VerifiedTrustBadgeCard.tsx"), "utf-8");
+    const badgeRendererSrc = fs.readFileSync(path.join(repoRoot, "src/utils/trustBadgeRenderer.ts"), "utf-8");
+    assert.ok(badgeCardSrc.includes("<TrustBadgeShareStudio"), "Missing TrustBadgeShareStudio mount in VerifiedTrustBadgeCard.tsx");
+    assert.ok(badgeRendererSrc.includes("escapeSvgText"), "Missing escapeSvgText sanitization in trustBadgeRenderer.ts");
+
     const pdfPreviewSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfExportPreviewModal.tsx"), "utf-8");
     const pdfTemplatesSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfPreviewTemplates.tsx"), "utf-8");
     assert.ok(pdfPreviewSrc.includes("<PdfPreviewTemplates"), "Missing PdfPreviewTemplates mount in PdfExportPreviewModal.tsx");
