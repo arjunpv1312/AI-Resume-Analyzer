@@ -1903,6 +1903,13 @@ async function runSuite() {
     assert.ok(badgeCardSrc.includes("<TrustBadgeShareStudio"), "Missing TrustBadgeShareStudio mount in VerifiedTrustBadgeCard.tsx");
     assert.ok(badgeRendererSrc.includes("escapeSvgText"), "Missing escapeSvgText sanitization in trustBadgeRenderer.ts");
 
+    const skillGraphSrc = fs.readFileSync(path.join(repoRoot, "src/components/SkillNetworkGraph.tsx"), "utf-8");
+    const skillOverlaysSrc = fs.readFileSync(path.join(repoRoot, "src/components/SkillNetworkOverlays.tsx"), "utf-8");
+    assert.ok(skillGraphSrc.includes("<SkillNetworkHeaderAndFilters"), "Missing SkillNetworkHeaderAndFilters mount in SkillNetworkGraph.tsx");
+    assert.ok(skillGraphSrc.includes("<SkillNodeInspectorDrawer"), "Missing SkillNodeInspectorDrawer mount in SkillNetworkGraph.tsx");
+    assert.ok(skillOverlaysSrc.includes('aria-label="Search technology in skill graph"'), "Missing search aria-label in SkillNetworkOverlays.tsx");
+    assert.ok(skillOverlaysSrc.includes('aria-label="Close skill inspector"'), "Missing close inspector aria-label in SkillNetworkOverlays.tsx");
+
     const pdfPreviewSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfExportPreviewModal.tsx"), "utf-8");
     const pdfTemplatesSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfPreviewTemplates.tsx"), "utf-8");
     assert.ok(pdfPreviewSrc.includes("<PdfPreviewTemplates"), "Missing PdfPreviewTemplates mount in PdfExportPreviewModal.tsx");
