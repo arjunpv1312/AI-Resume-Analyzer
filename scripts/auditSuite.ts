@@ -1880,6 +1880,13 @@ async function runSuite() {
       assert.ok(compSrc.includes('"Escape"'), `Missing Escape-key dismissal in ${comp}`);
     }
 
+    const resumeBuilderSrc = fs.readFileSync(path.join(repoRoot, "src/components/ResumeBuilderModal.tsx"), "utf-8");
+    assert.ok(resumeBuilderSrc.includes("<ResumeBuilderPdfPreviewTab"), "Missing ResumeBuilderPdfPreviewTab mount in ResumeBuilderModal.tsx");
+    assert.ok(resumeBuilderSrc.includes("<ResumeBuilderHtmlPreviewTab"), "Missing ResumeBuilderHtmlPreviewTab mount in ResumeBuilderModal.tsx");
+    assert.ok(resumeBuilderSrc.includes("<ResumeBuilderExportTab"), "Missing ResumeBuilderExportTab mount in ResumeBuilderModal.tsx");
+    assert.ok(resumeBuilderSrc.includes("<ResumeBuilderHeatmapTab"), "Missing ResumeBuilderHeatmapTab mount in ResumeBuilderModal.tsx");
+    assert.ok(resumeBuilderSrc.includes("<ResumeBuilderSectionEditorTab"), "Missing ResumeBuilderSectionEditorTab mount in ResumeBuilderModal.tsx");
+
     const pdfPreviewSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfExportPreviewModal.tsx"), "utf-8");
     const pdfTemplatesSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfPreviewTemplates.tsx"), "utf-8");
     assert.ok(pdfPreviewSrc.includes("<PdfPreviewTemplates"), "Missing PdfPreviewTemplates mount in PdfExportPreviewModal.tsx");
