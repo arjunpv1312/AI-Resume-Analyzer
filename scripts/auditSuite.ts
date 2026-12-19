@@ -1927,6 +1927,31 @@ async function runSuite() {
     assert.ok(pdfAnnotatorHelpersSrc.includes("sanitizeWinAnsi("), "Missing sanitizeWinAnsi guard in pdfAnnotationHelpers.ts");
     assert.ok(pdfAnnotatorSidebarSrc.includes('aria-label="Filter PDF annotations"'), "Missing filter aria-label in PdfAnnotatorSidebar.tsx");
 
+    const futureTabSrc = fs.readFileSync(path.join(repoRoot, "src/components/FutureIntelligenceTab.tsx"), "utf-8");
+    const futureHelpersSrc = fs.readFileSync(path.join(repoRoot, "src/utils/futureIntelligenceHelpers.ts"), "utf-8");
+    const futureTopologySrc = fs.readFileSync(path.join(repoRoot, "src/components/FutureSkillTopologySection.tsx"), "utf-8");
+    const futureSimSrc = fs.readFileSync(path.join(repoRoot, "src/components/FutureSimulationPanels.tsx"), "utf-8");
+    assert.ok(futureTabSrc.includes("<FutureSkillTopologySection"), "Missing FutureSkillTopologySection mount in FutureIntelligenceTab.tsx");
+    assert.ok(futureTabSrc.includes("<FutureMonteCarloPanel"), "Missing FutureMonteCarloPanel mount in FutureIntelligenceTab.tsx");
+    assert.ok(futureTabSrc.includes("<FutureResilienceSimulatorPanel"), "Missing FutureResilienceSimulatorPanel mount in FutureIntelligenceTab.tsx");
+    assert.ok(futureHelpersSrc.includes("export function clampPct("), "Missing clampPct helper in futureIntelligenceHelpers.ts");
+    assert.ok(futureHelpersSrc.includes("export function clampGrowthRatePct("), "Missing clampGrowthRatePct helper in futureIntelligenceHelpers.ts");
+    assert.ok(futureTopologySrc.includes('onKeyDown={(e) => handleNodeKeyDown(e, node)}'), "Missing keyboard handler on topology SVG nodes");
+    assert.ok(futureSimSrc.includes('aria-label="Annual Skill Growth Rate Percentage"'), "Missing slider aria-label in FutureSimulationPanels.tsx");
+    assert.ok(futureSimSrc.includes("clampGrowthRatePct("), "Missing clampGrowthRatePct guard in FutureSimulationPanels.tsx");
+
+    const modelStudioSrc = fs.readFileSync(path.join(repoRoot, "src/components/ModelTrainingStudio.tsx"), "utf-8");
+    const modelHelpersSrc = fs.readFileSync(path.join(repoRoot, "src/utils/modelCalibrationHelpers.ts"), "utf-8");
+    const modelCalPanelSrc = fs.readFileSync(path.join(repoRoot, "src/components/ModelCalibrationPanel.tsx"), "utf-8");
+    assert.ok(modelStudioSrc.includes("<ScoreReasonsLedgerTab"), "Missing ScoreReasonsLedgerTab mount in ModelTrainingStudio.tsx");
+    assert.ok(modelStudioSrc.includes("<BulletDiagnosticsTab"), "Missing BulletDiagnosticsTab mount in ModelTrainingStudio.tsx");
+    assert.ok(modelStudioSrc.includes("<BeforeAfterBlueprintsTab"), "Missing BeforeAfterBlueprintsTab mount in ModelTrainingStudio.tsx");
+    assert.ok(modelStudioSrc.includes("<ModelCalibrationPanel"), "Missing ModelCalibrationPanel mount in ModelTrainingStudio.tsx");
+    assert.ok(modelStudioSrc.includes('role="tablist"'), "Missing tablist role in ModelTrainingStudio.tsx");
+    assert.ok(modelHelpersSrc.includes("export function clampWeight("), "Missing clampWeight helper in modelCalibrationHelpers.ts");
+    assert.ok(modelCalPanelSrc.includes('htmlFor="model-custom-directive"'), "Missing label htmlFor binding in ModelCalibrationPanel.tsx");
+    assert.ok(modelCalPanelSrc.includes('role="progressbar"'), "Missing progressbar role in ModelCalibrationPanel.tsx");
+
     const pdfPreviewSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfExportPreviewModal.tsx"), "utf-8");
     const pdfTemplatesSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfPreviewTemplates.tsx"), "utf-8");
     assert.ok(pdfPreviewSrc.includes("<PdfPreviewTemplates"), "Missing PdfPreviewTemplates mount in PdfExportPreviewModal.tsx");

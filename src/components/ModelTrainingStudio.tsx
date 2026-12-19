@@ -1,32 +1,37 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Cpu,
   Sliders,
   CheckCircle2,
-  AlertTriangle,
-  XCircle,
-  RefreshCw,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  Check,
   FileSearch,
   Zap,
-  ArrowRight,
   ShieldCheck,
   Wand2,
 } from "lucide-react";
-import {
-  AnalysisResult,
-  ModelCalibrationConfig,
-  ScoreReasonItem,
-} from "../types";
+import { AnalysisResult, ScoreReasonItem } from "../types";
 import {
   apiFetchWithTimeout,
   ApiRequestError,
   extractApiErrorMessage,
   parseApiErrorResponse,
 } from "../utils/apiError";
+import {
+  clampScorePct,
+  DEFAULT_CALIBRATION,
+  getPresetWeights,
+  getTotalRawWeight,
+  sanitizeCalibrationWeights,
+  type CalibrationStrictness,
+  type CalibrationWeights,
+  type ReasonFilterId,
+  type StudioTabId,
+} from "../utils/modelCalibrationHelpers";
+import {
+  BeforeAfterBlueprintsTab,
+  BulletDiagnosticsTab,
+  ScoreReasonsLedgerTab,
+} from "./ModelDiagnosticsTabs";
+import { ModelCalibrationPanel } from "./ModelCalibrationPanel";
 
 interface ModelTrainingStudioProps {
   result: AnalysisResult;
@@ -36,23 +41,6 @@ interface ModelTrainingStudioProps {
   linkedinData?: string;
   onAnalysisUpdated: (updated: AnalysisResult) => void;
 }
-
-const DEFAULT_CALIBRATION: ModelCalibrationConfig = {
-  version: "v4.2-Enterprise-Neural-ATS",
-  strictness: "standard",
-  weights: {
-    impactQuantification: 30,
-    keywordAlignment: 25,
-    atsFormatting: 20,
-    actionVerbStrength: 15,
-    careerTrajectory: 10,
-  },
-  customPromptFocus: "",
-  lastTrainedAt: new Date().toISOString(),
-  trainingEpoch: 14,
-  benchmarkDatasetSize: 125000,
-  accuracyIndex: 96.4,
-};
 
 export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
   result,
@@ -64,22 +52,14 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
 }) => {
   const initialCal = result.modelCalibration || DEFAULT_CALIBRATION;
 
-  const [activeTab, setActiveTab] = useState<
-    "reasons" | "bullets" | "suggestions" | "retrain"
-  >("reasons");
-  const [reasonFilter, setReasonFilter] = useState<
-    "all" | "critical" | "moderate" | "strong"
-  >("all");
-  const [strictness, setStrictness] = useState<
-    "standard" | "faang_strict" | "executive_leadership" | "technical_deep"
-  >(initialCal.strictness || "standard");
-  const [weights, setWeights] = useState({
-    impactQuantification: initialCal.weights?.impactQuantification ?? 30,
-    keywordAlignment: initialCal.weights?.keywordAlignment ?? 25,
-    atsFormatting: initialCal.weights?.atsFormatting ?? 20,
-    actionVerbStrength: initialCal.weights?.actionVerbStrength ?? 15,
-    careerTrajectory: initialCal.weights?.careerTrajectory ?? 10,
-  });
+  const [activeTab, setActiveTab] = useState<StudioTabId>("reasons");
+  const [reasonFilter, setReasonFilter] = useState<ReasonFilterId>("all");
+  const [strictness, setStrictness] = useState<CalibrationStrictness>(
+    initialCal.strictness || "standard"
+  );
+  const [weights, setWeights] = useState<CalibrationWeights>(() =>
+    sanitizeCalibrationWeights(initialCal.weights)
+  );
   const [customFeedback, setCustomFeedback] = useState<string>(
     initialCal.customPromptFocus || ""
   );
@@ -92,11 +72,25 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
     Record<string, boolean>
   >({});
 
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const trainingTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      for (const t of trainingTimersRef.current) clearTimeout(t);
+      trainingTimersRef.current = [];
+    };
+  }, []);
+
   useEffect(() => {
     if (result.modelCalibration) {
       setStrictness(result.modelCalibration.strictness || "standard");
       if (result.modelCalibration.weights) {
-        setWeights(result.modelCalibration.weights);
+        setWeights(sanitizeCalibrationWeights(result.modelCalibration.weights));
       }
       if (result.modelCalibration.customPromptFocus !== undefined) {
         setCustomFeedback(result.modelCalibration.customPromptFocus);
@@ -121,9 +115,12 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
   };
 
   const handleCopyText = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(text).catch(() => {});
     setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      if (isMountedRef.current) setCopiedId(null);
+    }, 2000);
   };
 
   const toggleReasonExpand = (id: string) => {
@@ -133,43 +130,20 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
     }));
   };
 
-  const handlePresetStrictness = (
-    mode: "standard" | "faang_strict" | "executive_leadership" | "technical_deep"
-  ) => {
+  const handlePresetStrictness = (mode: CalibrationStrictness) => {
     setStrictness(mode);
-    if (mode === "faang_strict") {
-      setWeights({
-        impactQuantification: 38,
-        keywordAlignment: 26,
-        atsFormatting: 16,
-        actionVerbStrength: 12,
-        careerTrajectory: 8,
-      });
-    } else if (mode === "executive_leadership") {
-      setWeights({
-        impactQuantification: 34,
-        keywordAlignment: 18,
-        atsFormatting: 16,
-        actionVerbStrength: 16,
-        careerTrajectory: 16,
-      });
-    } else if (mode === "technical_deep") {
-      setWeights({
-        impactQuantification: 28,
-        keywordAlignment: 36,
-        atsFormatting: 16,
-        actionVerbStrength: 10,
-        careerTrajectory: 10,
-      });
-    } else {
-      setWeights({
-        impactQuantification: 30,
-        keywordAlignment: 25,
-        atsFormatting: 20,
-        actionVerbStrength: 15,
-        careerTrajectory: 10,
-      });
-    }
+    setWeights(getPresetWeights(mode));
+  };
+
+  const handleChangeWeight = (key: keyof CalibrationWeights, value: number) => {
+    setWeights((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const scheduleTrainingTimer = (fn: () => void, ms: number) => {
+    const timer = setTimeout(() => {
+      if (isMountedRef.current) fn();
+    }, ms);
+    trainingTimersRef.current.push(timer);
   };
 
   const handleTrainModel = async () => {
@@ -182,12 +156,14 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
 
     try {
       await new Promise((r) => setTimeout(r, 380));
+      if (!isMountedRef.current) return;
       setTrainingProgress(45);
       setTrainingStep(
         "Stage 2/4: Calibrating XYZ impact quantification & ATS parser rules..."
       );
 
       await new Promise((r) => setTimeout(r, 380));
+      if (!isMountedRef.current) return;
       setTrainingProgress(75);
       setTrainingStep(
         "Stage 3/4: Auditing resume evidence & synthesizing deep score reasons..."
@@ -220,6 +196,7 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
       }
 
       const data = await response.json();
+      if (!isMountedRef.current) return;
 
       setTrainingProgress(100);
       setTrainingStep("Stage 4/4: Calibration complete. Updating analysis...");
@@ -241,15 +218,16 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
         data.message ||
           `Model recalibrated (Epoch #${data.calibration?.trainingEpoch || 15}) with updated score reasoning.`
       );
-      setTimeout(() => {
+      scheduleTrainingTimer(() => {
         setActiveTab("reasons");
       }, 500);
     } catch (err: any) {
+      if (!isMountedRef.current) return;
       setTrainingBanner(
         `Calibration Notice: ${extractApiErrorMessage(err, "Completed local weight recalibration.")}`
       );
     } finally {
-      setTimeout(() => {
+      scheduleTrainingTimer(() => {
         setIsTraining(false);
         setTrainingProgress(0);
         setTrainingStep("");
@@ -257,13 +235,7 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
     }
   };
 
-  const totalRawWeight =
-    weights.impactQuantification +
-      weights.keywordAlignment +
-      weights.atsFormatting +
-      weights.actionVerbStrength +
-      weights.careerTrajectory || 100;
-
+  const totalRawWeight = getTotalRawWeight(weights);
   const criticalCount = scoreReasons.filter((r) => r.status === "critical").length;
   const moderateCount = scoreReasons.filter((r) => r.status === "moderate").length;
   const strongCount = scoreReasons.filter((r) => r.status === "strong").length;
@@ -322,27 +294,27 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
           {[
             {
               label: "Impact & XYZ Metrics",
-              score: categoryScores.impactQuantification,
+              score: clampScorePct(categoryScores.impactQuantification),
               weight: Math.round((weights.impactQuantification / totalRawWeight) * 100),
             },
             {
               label: "Skill & JD Alignment",
-              score: categoryScores.keywordAlignment,
+              score: clampScorePct(categoryScores.keywordAlignment),
               weight: Math.round((weights.keywordAlignment / totalRawWeight) * 100),
             },
             {
               label: "ATS Structure & Layout",
-              score: categoryScores.atsFormatting,
+              score: clampScorePct(categoryScores.atsFormatting),
               weight: Math.round((weights.atsFormatting / totalRawWeight) * 100),
             },
             {
               label: "Action Verb Authority",
-              score: categoryScores.actionVerbStrength,
+              score: clampScorePct(categoryScores.actionVerbStrength),
               weight: Math.round((weights.actionVerbStrength / totalRawWeight) * 100),
             },
             {
               label: "Career Scope & Fit",
-              score: categoryScores.careerTrajectory,
+              score: clampScorePct(categoryScores.careerTrajectory),
               weight: Math.round((weights.careerTrajectory / totalRawWeight) * 100),
             },
           ].map((vec) => {
@@ -380,7 +352,7 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
                 <div className="w-full h-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden mt-2">
                   <div
                     className={`h-full ${barColor} transition-all duration-500`}
-                    style={{ width: `${Math.min(100, Math.max(5, vec.score))}%` }}
+                    style={{ width: `${Math.max(5, vec.score)}%` }}
                   />
                 </div>
               </div>
@@ -406,9 +378,15 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-1 px-6 pt-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/40 dark:bg-[#09090b]/40">
+      <div
+        role="tablist"
+        aria-label="Model training studio sections"
+        className="flex flex-wrap items-center gap-1 px-6 pt-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/40 dark:bg-[#09090b]/40"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "reasons"}
           onClick={() => setActiveTab("reasons")}
           className={`flex items-center gap-2 px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-2 transition-all cursor-pointer ${
             activeTab === "reasons"
@@ -422,6 +400,8 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "bullets"}
           onClick={() => setActiveTab("bullets")}
           className={`flex items-center gap-2 px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-2 transition-all cursor-pointer ${
             activeTab === "bullets"
@@ -435,6 +415,8 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "suggestions"}
           onClick={() => setActiveTab("suggestions")}
           className={`flex items-center gap-2 px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-2 transition-all cursor-pointer ${
             activeTab === "suggestions"
@@ -448,6 +430,8 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "retrain"}
           onClick={() => setActiveTab("retrain")}
           className={`flex items-center gap-2 px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-2 transition-all cursor-pointer ${
             activeTab === "retrain"
@@ -462,592 +446,51 @@ export const ModelTrainingStudio: React.FC<ModelTrainingStudioProps> = ({
 
       {/* Tab Content */}
       <div className="p-6 md:p-8">
-        {/* TAB 1: SCORE REASONS & AUDIT LEDGER */}
         {activeTab === "reasons" && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h3 className="text-base font-bold text-zinc-950 dark:text-white">
-                  Why You Received {result.overallScore}/100 — Point-by-Point Evidence Ledger
-                </h3>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Each factor below shows exact evidence extracted from your resume, the root-cause scoring reason, and how to capture remaining points.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setReasonFilter("all")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                    reasonFilter === "all"
-                      ? "bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 border border-zinc-950 dark:border-white"
-                      : "bg-zinc-50 dark:bg-[#16161d] text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800 hover:text-zinc-950 dark:hover:text-white"
-                  }`}
-                >
-                  All ({scoreReasons.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReasonFilter("critical")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                    reasonFilter === "critical"
-                      ? "bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-700"
-                      : "bg-zinc-50 dark:bg-[#16161d] text-rose-700 dark:text-rose-400 border border-zinc-200 dark:border-zinc-800 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                  }`}
-                >
-                  Critical Deductions ({criticalCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReasonFilter("moderate")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                    reasonFilter === "moderate"
-                      ? "bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-700"
-                      : "bg-zinc-50 dark:bg-[#16161d] text-purple-700 dark:text-purple-400 border border-zinc-200 dark:border-zinc-800 hover:bg-purple-50 dark:hover:bg-purple-950/30"
-                  }`}
-                >
-                  Optimization Gaps ({moderateCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReasonFilter("strong")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                    reasonFilter === "strong"
-                      ? "bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 border border-violet-300 dark:border-violet-700"
-                      : "bg-zinc-50 dark:bg-[#16161d] text-violet-700 dark:text-violet-400 border border-zinc-200 dark:border-zinc-800 hover:bg-violet-50 dark:hover:bg-violet-950/30"
-                  }`}
-                >
-                  Verified Strengths ({strongCount})
-                </button>
-              </div>
-            </div>
-
-            {filteredReasons.length === 0 ? (
-              <div className="p-8 text-center bg-zinc-50 dark:bg-[#16161d] border border-zinc-200 dark:border-zinc-800 rounded-xl">
-                <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                  No factors match the selected filter. Switch to "All" to inspect all scoring reasons.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {filteredReasons.map((item) => {
-                  const isExpanded = expandedReasonIds[item.id] !== false;
-                  const badgeStyle =
-                    item.status === "strong"
-                      ? "bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-800/60"
-                      : item.status === "moderate"
-                      ? "bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800/60"
-                      : "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/60";
-
-                  const IconComponent =
-                    item.status === "strong"
-                      ? CheckCircle2
-                      : item.status === "moderate"
-                      ? AlertTriangle
-                      : XCircle;
-
-                  return (
-                    <div
-                      key={item.id}
-                      className="bg-zinc-50/70 dark:bg-[#16161d] border border-zinc-200 dark:border-zinc-800 hover:border-violet-300 dark:hover:border-violet-700/60 rounded-xl transition-all overflow-hidden"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => toggleReasonExpand(item.id)}
-                        className="w-full text-left p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none"
-                      >
-                        <div className="flex items-start gap-3.5">
-                          <div className={`p-2 rounded-lg border mt-0.5 shrink-0 ${badgeStyle}`}>
-                            <IconComponent className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                                {item.category}
-                              </span>
-                              <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
-                              <h4 className="text-sm font-bold text-zinc-950 dark:text-white">
-                                {item.factor}
-                              </h4>
-                            </div>
-                            <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 line-clamp-1">
-                              {item.evidenceFromResume}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-3 self-end sm:self-center shrink-0">
-                          <div className="text-right">
-                            <span
-                              className={`inline-block font-mono text-xs font-bold px-2.5 py-1 rounded-md border tabular-nums ${badgeStyle}`}
-                            >
-                              {item.impactDelta >= 0
-                                ? `+${item.impactDelta} pts`
-                                : `${item.impactDelta} pts`}
-                            </span>
-                            <div className="text-[11px] font-mono text-zinc-500 mt-0.5 tabular-nums">
-                              Factor Score: {item.scoreEarned}/{item.maxScore}
-                            </div>
-                          </div>
-                          {isExpanded ? (
-                            <ChevronUp className="w-4 h-4 text-zinc-400" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4 text-zinc-400" />
-                          )}
-                        </div>
-                      </button>
-
-                      {isExpanded && (
-                        <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3 text-xs">
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                            <div className="bg-white dark:bg-[#09090b] border border-zinc-200 dark:border-zinc-800 rounded-lg p-3">
-                              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1">
-                                1. Evidence Detected in Resume
-                              </div>
-                              <p className="text-zinc-800 dark:text-zinc-200 leading-relaxed font-mono text-[11px]">
-                                {item.evidenceFromResume}
-                              </p>
-                            </div>
-
-                            <div className="bg-white dark:bg-[#09090b] border border-zinc-200 dark:border-zinc-800 rounded-lg p-3">
-                              <div className="text-[10px] font-mono uppercase tracking-wider text-violet-700 dark:text-violet-400 mb-1">
-                                2. Why Model Scored This ({item.scoreEarned}/{item.maxScore})
-                              </div>
-                              <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed">
-                                {item.detailedReason}
-                              </p>
-                            </div>
-
-                            <div className="bg-violet-50/70 dark:bg-violet-950/25 border border-violet-200 dark:border-violet-800/50 rounded-lg p-3">
-                              <div className="text-[10px] font-mono uppercase tracking-wider text-purple-700 dark:text-purple-400 mb-1">
-                                3. Actionable Fix & Score Lift
-                              </div>
-                              <p className="text-zinc-800 dark:text-zinc-200 leading-relaxed">
-                                {item.howToFix}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <ScoreReasonsLedgerTab
+            overallScore={result.overallScore}
+            scoreReasons={scoreReasons}
+            filteredReasons={filteredReasons}
+            reasonFilter={reasonFilter}
+            criticalCount={criticalCount}
+            moderateCount={moderateCount}
+            strongCount={strongCount}
+            expandedReasonIds={expandedReasonIds}
+            onChangeFilter={setReasonFilter}
+            onToggleExpand={toggleReasonExpand}
+          />
         )}
 
-        {/* TAB 2: BULLET-BY-BULLET XYZ DIAGNOSTICS */}
         {activeTab === "bullets" && (
-          <div className="space-y-5">
-            <div>
-              <h3 className="text-base font-bold text-zinc-950 dark:text-white">
-                Experience Bullet-Point XYZ Audit & Instant Rewrites
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Inspects experience lines for Action Verb authority, Quantified Outcomes (%, $, latency, scale), and passive phrase penalties.
-              </p>
-            </div>
-
-            {bulletDiagnostics.length === 0 ? (
-              <div className="p-6 bg-zinc-50 dark:bg-[#16161d] border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs text-zinc-500 dark:text-zinc-400">
-                No individual experience bullets were isolated. Ensure your Work Experience section uses standard bullet markers (• or -) on separate lines.
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {bulletDiagnostics.map((b, idx) => {
-                  const scoreColor =
-                    b.score >= 85
-                      ? "text-violet-700 dark:text-violet-300 bg-violet-50 dark:bg-violet-950/40 border-violet-200 dark:border-violet-800/60"
-                      : b.score >= 60
-                      ? "text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 border-purple-200 dark:border-purple-800/60"
-                      : "text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60";
-
-                  return (
-                    <div
-                      key={idx}
-                      className="bg-zinc-50/70 dark:bg-[#16161d] border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 sm:p-5 space-y-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="font-mono text-zinc-500 dark:text-zinc-400">
-                            Bullet #{idx + 1}
-                          </span>
-                          <span
-                            className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded border tabular-nums ${scoreColor}`}
-                          >
-                            Quality: {b.score}/100
-                          </span>
-                          <span
-                            className={`text-[11px] font-medium ${
-                              b.hasActionVerb
-                                ? "text-violet-700 dark:text-violet-300"
-                                : "text-rose-700 dark:text-rose-400"
-                            }`}
-                          >
-                            {b.hasActionVerb ? "✓ Strong Action Verb" : "✗ Missing Power Verb"}
-                          </span>
-                          <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
-                          <span
-                            className={`text-[11px] font-medium ${
-                              b.hasMetric
-                                ? "text-violet-700 dark:text-violet-300"
-                                : "text-purple-700 dark:text-purple-400"
-                            }`}
-                          >
-                            {b.hasMetric ? "✓ Quantified Metric" : "✗ Unquantified Claim"}
-                          </span>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopyText(b.suggestedRewrite, `bullet-${idx}`)
-                          }
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-violet-50 dark:bg-violet-950/50 hover:bg-violet-100 dark:hover:bg-violet-950/80 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800/60 text-xs font-semibold transition-all cursor-pointer"
-                        >
-                          {copiedId === `bullet-${idx}` ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
-                              Copied Rewrite
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5" />
-                              Copy XYZ Upgrade
-                            </>
-                          )}
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
-                        <div className="bg-white dark:bg-[#09090b] border border-zinc-200 dark:border-zinc-800 rounded-lg p-3">
-                          <div className="text-[10px] font-mono uppercase text-zinc-500 dark:text-zinc-400 mb-1">
-                            Current Resume Bullet
-                          </div>
-                          <p className="text-zinc-800 dark:text-zinc-300 leading-relaxed">
-                            "{b.original}"
-                          </p>
-                          <div className="mt-2 pt-2 border-t border-zinc-200 dark:border-zinc-800 text-[11px] text-purple-700 dark:text-purple-300">
-                            <span className="font-semibold">Model Diagnosis: </span>
-                            {b.issueReason}
-                          </div>
-                        </div>
-
-                        <div className="bg-violet-50/60 dark:bg-violet-950/25 border border-violet-200 dark:border-violet-800/60 rounded-lg p-3">
-                          <div className="text-[10px] font-mono uppercase text-violet-700 dark:text-violet-400 mb-1">
-                            Calibrated XYZ High-Impact Rewrite
-                          </div>
-                          <p className="text-zinc-900 dark:text-violet-100 leading-relaxed font-medium">
-                            "{b.suggestedRewrite}"
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <BulletDiagnosticsTab
+            bulletDiagnostics={bulletDiagnostics}
+            copiedId={copiedId}
+            onCopyText={handleCopyText}
+          />
         )}
 
-        {/* TAB 3: DETAILED BEFORE/AFTER BLUEPRINTS */}
         {activeTab === "suggestions" && (
-          <div className="space-y-5">
-            <div>
-              <h3 className="text-base font-bold text-zinc-950 dark:text-white">
-                Strategic Score-Lift Blueprints (Root Cause + Before & After)
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                High-leverage structural and content upgrades ranked by their point impact on your overall ATS evaluation.
-              </p>
-            </div>
-
-            <div className="space-y-4">
-              {detailedSuggestions.map((sug, idx) => (
-                <div
-                  key={idx}
-                  className="bg-zinc-50/70 dark:bg-[#16161d] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="px-2.5 py-1 rounded-md text-xs font-mono font-bold bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800/60">
-                        {sug.impact}
-                      </span>
-                      <span className="text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                        {sug.category}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h4 className="text-sm font-bold text-zinc-950 dark:text-white">{sug.title}</h4>
-                    <p className="text-xs text-zinc-700 dark:text-zinc-300 mt-1 leading-relaxed">
-                      <span className="text-violet-700 dark:text-violet-400 font-semibold">
-                        Root-Cause Reason:{" "}
-                      </span>
-                      {sug.reason}
-                    </p>
-                  </div>
-
-                  {(sug.beforeExample || sug.afterExample) && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                      {sug.beforeExample && (
-                        <div className="bg-rose-50/70 dark:bg-rose-950/25 border border-rose-200 dark:border-rose-800/50 rounded-lg p-3">
-                          <div className="text-[10px] font-mono uppercase text-rose-700 dark:text-rose-400 mb-1">
-                            Before (Weak / Penalized Pattern)
-                          </div>
-                          <p className="text-zinc-700 dark:text-zinc-300 italic">{sug.beforeExample}</p>
-                        </div>
-                      )}
-                      {sug.afterExample && (
-                        <div className="bg-violet-50/70 dark:bg-violet-950/25 border border-violet-200 dark:border-violet-800/50 rounded-lg p-3">
-                          <div className="flex items-center justify-between mb-1">
-                            <span className="text-[10px] font-mono uppercase text-violet-700 dark:text-violet-400">
-                              After (Calibrated Top-5% Pattern)
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleCopyText(sug.afterExample!, `sug-${idx}`)
-                              }
-                              className="text-[11px] text-violet-700 dark:text-violet-300 hover:underline flex items-center gap-1 cursor-pointer"
-                            >
-                              {copiedId === `sug-${idx}` ? (
-                                <>
-                                  <Check className="w-3 h-3" /> Copied
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="w-3 h-3" /> Copy
-                                </>
-                              )}
-                            </button>
-                          </div>
-                          <p className="text-zinc-900 dark:text-violet-100 font-medium">
-                            {sug.afterExample}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {sug.actionSteps && sug.actionSteps.length > 0 && (
-                    <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800">
-                      <div className="text-[10px] font-mono uppercase text-zinc-500 dark:text-zinc-400 mb-2">
-                        Implementation Checklist
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        {sug.actionSteps.map((step, sIdx) => (
-                          <div
-                            key={sIdx}
-                            className="flex items-start gap-2 bg-white dark:bg-[#09090b] border border-zinc-200 dark:border-zinc-800 rounded-lg p-2.5 text-xs text-zinc-700 dark:text-zinc-300"
-                          >
-                            <ArrowRight className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0 mt-0.5" />
-                            <span>{step}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
+          <BeforeAfterBlueprintsTab
+            detailedSuggestions={detailedSuggestions}
+            copiedId={copiedId}
+            onCopyText={handleCopyText}
+          />
         )}
 
-        {/* TAB 4: RETRAIN & CALIBRATE MODEL */}
         {activeTab === "retrain" && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Left Column: Strictness Presets & Custom Feedback */}
-              <div className="lg:col-span-6 space-y-5">
-                <div>
-                  <h3 className="text-base font-bold text-zinc-950 dark:text-white">
-                    1. Select Industry Evaluation Benchmark
-                  </h3>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Choose the target hiring bar to calibrate how strictly the model evaluates missing metrics, skill gaps, and structural formatting.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {[
-                    {
-                      id: "standard",
-                      title: "Enterprise Standard",
-                      desc: "Balanced Fortune 500 Workday / Greenhouse ATS calibration.",
-                    },
-                    {
-                      id: "faang_strict",
-                      title: "FAANG / Tier-1 Bar",
-                      desc: "Strict XYZ metric density, scale multipliers, and system depth.",
-                    },
-                    {
-                      id: "executive_leadership",
-                      title: "Executive & Staff+",
-                      desc: "Prioritizes organizational scope, P&L ROI, and strategic narrative.",
-                    },
-                    {
-                      id: "technical_deep",
-                      title: "Deep Technical Stack",
-                      desc: "Heavily weights engineering tools, cloud architecture & CI/CD.",
-                    },
-                  ].map((preset) => {
-                    const active = strictness === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => handlePresetStrictness(preset.id as any)}
-                        className={`text-left p-4 rounded-xl border transition-all cursor-pointer ${
-                          active
-                            ? "bg-violet-50 dark:bg-violet-950/35 border-violet-600 dark:border-violet-500 text-zinc-950 dark:text-white shadow-sm"
-                            : "bg-zinc-50 dark:bg-[#16161d] border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-violet-300 dark:hover:border-zinc-700"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-bold">{preset.title}</span>
-                          {active && (
-                            <CheckCircle2 className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                          )}
-                        </div>
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                          {preset.desc}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="pt-2">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5">
-                    2. Custom Model Training Directive / Reasoning Feedback
-                  </label>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-2">
-                    Specify evaluation priorities (e.g., "Focus on backend scalability, Kubernetes, and flag bullets without % or $ metrics").
-                  </p>
-                  <textarea
-                    rows={3}
-                    value={customFeedback}
-                    onChange={(e) => setCustomFeedback(e.target.value)}
-                    placeholder="e.g., Prioritize distributed systems, cloud cost optimization, and strict XYZ bullet quantification..."
-                    className="w-full rounded-xl bg-zinc-50 dark:bg-[#09090b] border border-zinc-200 dark:border-zinc-800 focus:border-violet-600 dark:focus:border-violet-500 focus:outline-none p-3 text-xs text-zinc-950 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500"
-                  />
-                </div>
-              </div>
-
-              {/* Right Column: Neural Feature Weight Sliders */}
-              <div className="lg:col-span-6 bg-zinc-50/70 dark:bg-[#16161d] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
-                      3. Scoring Dimension Weights
-                    </h3>
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Fine-tune how each dimension contributes to the composite 0–100 score.
-                    </p>
-                  </div>
-                  <span className="text-xs font-mono px-2.5 py-1 rounded bg-white dark:bg-[#09090b] text-violet-700 dark:text-violet-300 border border-zinc-200 dark:border-zinc-800">
-                    Auto-Normalized (100%)
-                  </span>
-                </div>
-
-                {[
-                  {
-                    key: "impactQuantification",
-                    label: "Impact & XYZ Metric Density",
-                    val: weights.impactQuantification,
-                  },
-                  {
-                    key: "keywordAlignment",
-                    label: "Technical & JD Skill Alignment",
-                    val: weights.keywordAlignment,
-                  },
-                  {
-                    key: "atsFormatting",
-                    label: "ATS Structural & Parsing Compliance",
-                    val: weights.atsFormatting,
-                  },
-                  {
-                    key: "actionVerbStrength",
-                    label: "Executive Action Verb Authority",
-                    val: weights.actionVerbStrength,
-                  },
-                  {
-                    key: "careerTrajectory",
-                    label: "Career Trajectory & Role Scope",
-                    val: weights.careerTrajectory,
-                  },
-                ].map((slider) => {
-                  const normalizedPct = Math.round(
-                    (slider.val / totalRawWeight) * 100
-                  );
-                  return (
-                    <div key={slider.key} className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-zinc-700 dark:text-zinc-300 font-medium">
-                          {slider.label}
-                        </span>
-                        <span className="font-mono text-violet-700 dark:text-violet-400 font-bold tabular-nums">
-                          {normalizedPct}%
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={5}
-                        max={60}
-                        value={slider.val}
-                        onChange={(e) =>
-                          setWeights((prev) => ({
-                            ...prev,
-                            [slider.key]: Number(e.target.value),
-                          }))
-                        }
-                        className="w-full accent-violet-600 cursor-pointer"
-                      />
-                    </div>
-                  );
-                })}
-
-                <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Training updates model weights and immediately re-audits your resume.
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={isTraining}
-                    onClick={handleTrainModel}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-700 hover:bg-violet-600 disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider shadow-sm transition-all cursor-pointer shrink-0"
-                  >
-                    <RefreshCw
-                      className={`w-4 h-4 ${isTraining ? "animate-spin" : ""}`}
-                    />
-                    {isTraining
-                      ? "Training & Recalibrating..."
-                      : "Train Model & Re-Score Resume"}
-                  </button>
-                </div>
-
-                {isTraining && (
-                  <div className="space-y-2 pt-2">
-                    <div className="flex items-center justify-between text-xs text-violet-700 dark:text-violet-300 font-mono">
-                      <span>{trainingStep}</span>
-                      <span className="tabular-nums">{trainingProgress}%</span>
-                    </div>
-                    <div className="w-full h-2 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-violet-600 transition-all duration-300"
-                        style={{ width: `${trainingProgress}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+          <ModelCalibrationPanel
+            strictness={strictness}
+            weights={weights}
+            totalRawWeight={totalRawWeight}
+            customFeedback={customFeedback}
+            isTraining={isTraining}
+            trainingStep={trainingStep}
+            trainingProgress={trainingProgress}
+            onSelectPreset={handlePresetStrictness}
+            onChangeWeight={handleChangeWeight}
+            onChangeCustomFeedback={setCustomFeedback}
+            onTrainModel={handleTrainModel}
+          />
         )}
       </div>
     </div>
