@@ -1910,6 +1910,14 @@ async function runSuite() {
     assert.ok(skillOverlaysSrc.includes('aria-label="Search technology in skill graph"'), "Missing search aria-label in SkillNetworkOverlays.tsx");
     assert.ok(skillOverlaysSrc.includes('aria-label="Close skill inspector"'), "Missing close inspector aria-label in SkillNetworkOverlays.tsx");
 
+    const networkGraphSrc = fs.readFileSync(path.join(repoRoot, "src/components/LinkedInConnectionNetwork.tsx"), "utf-8");
+    const networkOverlaysSrc = fs.readFileSync(path.join(repoRoot, "src/components/LinkedInNetworkOverlays.tsx"), "utf-8");
+    assert.ok(networkGraphSrc.includes("<LinkedInNetworkHeaderAndFilters"), "Missing LinkedInNetworkHeaderAndFilters mount in LinkedInConnectionNetwork.tsx");
+    assert.ok(networkGraphSrc.includes("<LinkedInContactInspectorDrawer"), "Missing LinkedInContactInspectorDrawer mount in LinkedInConnectionNetwork.tsx");
+    assert.ok(networkOverlaysSrc.includes("toSafeExternalHref("), "Missing toSafeExternalHref guard in LinkedInNetworkOverlays.tsx");
+    assert.ok(networkOverlaysSrc.includes('aria-label="Search contact, company, or role in network graph"'), "Missing search aria-label in LinkedInNetworkOverlays.tsx");
+    assert.ok(networkOverlaysSrc.includes('aria-label="Close contact inspector"'), "Missing close inspector aria-label in LinkedInNetworkOverlays.tsx");
+
     const pdfPreviewSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfExportPreviewModal.tsx"), "utf-8");
     const pdfTemplatesSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfPreviewTemplates.tsx"), "utf-8");
     assert.ok(pdfPreviewSrc.includes("<PdfPreviewTemplates"), "Missing PdfPreviewTemplates mount in PdfExportPreviewModal.tsx");
