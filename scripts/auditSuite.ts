@@ -1960,6 +1960,11 @@ async function runSuite() {
     assert.ok(pdfTemplatesSrc.includes("export const PdfPreviewTemplates"), "Missing PdfPreviewTemplates export in PdfPreviewTemplates.tsx");
     assert.ok(pdfTemplatesSrc.includes('exportTemplate === "modern-executive"'), "Missing modern-executive branch in PdfPreviewTemplates.tsx");
     assert.ok(pdfTemplatesSrc.includes('exportTemplate === "minimalist-ats"'), "Missing minimalist-ats branch in PdfPreviewTemplates.tsx");
+    assert.ok(pdfTemplatesSrc.includes("<ModernExecutiveTemplate"), "Missing ModernExecutiveTemplate mount in PdfPreviewTemplates.tsx");
+    assert.ok(pdfTemplatesSrc.includes("<MinimalistAtsTemplate"), "Missing MinimalistAtsTemplate mount in PdfPreviewTemplates.tsx");
+    assert.ok(pdfTemplatesSrc.includes("<CreativeImpactTemplate"), "Missing CreativeImpactTemplate mount in PdfPreviewTemplates.tsx");
+    const creativeTplSrc = fs.readFileSync(path.join(repoRoot, "src/components/pdfTemplates/CreativeImpactTemplate.tsx"), "utf-8");
+    assert.ok(creativeTplSrc.includes("clampBarPct("), "Missing clampBarPct guard in CreativeImpactTemplate.tsx");
     assert.ok(pdfPreviewSrc.includes('role="switch"'), "Missing switch role on section toggles in PdfExportPreviewModal.tsx");
     assert.ok(pdfPreviewSrc.includes("aria-checked={checked}"), "Missing aria-checked on section switches in PdfExportPreviewModal.tsx");
     assert.ok(pdfPreviewSrc.includes('htmlFor="pdf-candidate-display-name"'), "Missing label htmlFor binding in PdfExportPreviewModal.tsx");
