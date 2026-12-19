@@ -1888,6 +1888,14 @@ async function runSuite() {
     assert.ok(resumeBuilderSrc.includes("<ResumeBuilderExportTab"), "Missing ResumeBuilderExportTab mount in ResumeBuilderModal.tsx");
     assert.ok(resumeBuilderSrc.includes("<ResumeBuilderHeatmapTab"), "Missing ResumeBuilderHeatmapTab mount in ResumeBuilderModal.tsx");
     assert.ok(resumeBuilderSrc.includes("<ResumeBuilderSectionEditorTab"), "Missing ResumeBuilderSectionEditorTab mount in ResumeBuilderModal.tsx");
+    assert.ok(resumeBuilderSrc.includes("<ResumeBuilderHeader"), "Missing ResumeBuilderHeader mount in ResumeBuilderModal.tsx");
+    assert.ok(resumeBuilderSrc.includes("<ResumeBuilderBulletImproverStrip"), "Missing ResumeBuilderBulletImproverStrip mount in ResumeBuilderModal.tsx");
+    assert.ok(resumeBuilderSrc.includes("<ResumeBuilderTabBar"), "Missing ResumeBuilderTabBar mount in ResumeBuilderModal.tsx");
+    const builderChromeSrc = fs.readFileSync(path.join(repoRoot, "src/components/ResumeBuilderChrome.tsx"), "utf-8");
+    const builderFallbacksSrc = fs.readFileSync(path.join(repoRoot, "src/utils/resumeBuilderFallbacks.ts"), "utf-8");
+    assert.ok(builderChromeSrc.includes('role="tablist"'), "Missing tablist role in ResumeBuilderChrome.tsx");
+    assert.ok(builderChromeSrc.includes('aria-label="Select ATS layout preset"'), "Missing template preset aria-label in ResumeBuilderChrome.tsx");
+    assert.ok(builderFallbacksSrc.includes("export function parseSelectedBulletKey("), "Missing parseSelectedBulletKey helper in resumeBuilderFallbacks.ts");
 
     const linkedinModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/LinkedInVerificationModal.tsx"), "utf-8");
     const linkedinSectionsSrc = fs.readFileSync(path.join(repoRoot, "src/components/LinkedInVerificationSections.tsx"), "utf-8");
@@ -1978,7 +1986,7 @@ async function runSuite() {
       "src/components/PurgeAndGuideModals.tsx",
       "src/components/ConnectLinkedInModal.tsx",
       "src/components/LinkedInVerificationModal.tsx",
-      "src/components/ResumeBuilderModal.tsx",
+      "src/components/ResumeBuilderChrome.tsx",
       "src/components/ShareTrustScoreModal.tsx",
       "src/components/HistoryComparisonModal.tsx",
       "src/components/PdfExportPreviewModal.tsx",
