@@ -1918,6 +1918,15 @@ async function runSuite() {
     assert.ok(networkOverlaysSrc.includes('aria-label="Search contact, company, or role in network graph"'), "Missing search aria-label in LinkedInNetworkOverlays.tsx");
     assert.ok(networkOverlaysSrc.includes('aria-label="Close contact inspector"'), "Missing close inspector aria-label in LinkedInNetworkOverlays.tsx");
 
+    const pdfAnnotatorSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfAnnotatorPanel.tsx"), "utf-8");
+    const pdfAnnotatorHelpersSrc = fs.readFileSync(path.join(repoRoot, "src/utils/pdfAnnotationHelpers.ts"), "utf-8");
+    const pdfAnnotatorSidebarSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfAnnotatorSidebar.tsx"), "utf-8");
+    assert.ok(pdfAnnotatorSrc.includes("<PdfAnnotatorToolbar"), "Missing PdfAnnotatorToolbar mount in PdfAnnotatorPanel.tsx");
+    assert.ok(pdfAnnotatorSrc.includes("<PdfAnnotatorSidebar"), "Missing PdfAnnotatorSidebar mount in PdfAnnotatorPanel.tsx");
+    assert.ok(pdfAnnotatorSrc.includes("GlobalWorkerOptions.workerSrc"), "Missing pdfjs worker setup in PdfAnnotatorPanel.tsx");
+    assert.ok(pdfAnnotatorHelpersSrc.includes("sanitizeWinAnsi("), "Missing sanitizeWinAnsi guard in pdfAnnotationHelpers.ts");
+    assert.ok(pdfAnnotatorSidebarSrc.includes('aria-label="Filter PDF annotations"'), "Missing filter aria-label in PdfAnnotatorSidebar.tsx");
+
     const pdfPreviewSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfExportPreviewModal.tsx"), "utf-8");
     const pdfTemplatesSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfPreviewTemplates.tsx"), "utf-8");
     assert.ok(pdfPreviewSrc.includes("<PdfPreviewTemplates"), "Missing PdfPreviewTemplates mount in PdfExportPreviewModal.tsx");
