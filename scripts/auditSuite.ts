@@ -1841,6 +1841,8 @@ async function runSuite() {
     assert.ok(appSrc.includes("<WorkspaceDashboardHeader"), "Missing WorkspaceDashboardHeader mount in src/App.tsx");
     assert.ok(appSrc.includes("<WorkspaceTabsSection"), "Missing WorkspaceTabsSection mount in src/App.tsx");
     assert.ok(appSrc.includes("<WorkspaceOverlayHost"), "Missing WorkspaceOverlayHost mount in src/App.tsx");
+    assert.ok(appSrc.includes("useWorkspacePersistence("), "Missing useWorkspacePersistence hook in src/App.tsx");
+    assert.ok(appSrc.includes("useExternalVerification("), "Missing useExternalVerification hook in src/App.tsx");
     assert.ok(headerSrc.includes('aria-label="Draft name"'), "Missing accessible draft name input label in WorkspaceDashboardHeader.tsx");
     assert.ok(headerSrc.includes('aria-label="New Analysis"'), "Missing accessible New Analysis button label in WorkspaceDashboardHeader.tsx");
     assert.ok(headerSrc.includes("aria-pressed={isExecutiveMode}"), "Missing aria-pressed on Executive Brief toggle in WorkspaceDashboardHeader.tsx");
