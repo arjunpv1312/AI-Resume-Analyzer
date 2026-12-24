@@ -1325,6 +1325,15 @@ async function runSuite() {
     assert.equal(parseSafeLinkedInUsername("https://169.254.169.254/in/metadata"), null);
     assert.equal(parseSafeLinkedInUsername("not-a-linkedin-url.evil.com/in/user"), null);
     assert.equal(parseSafeLinkedInUsername("a"), null);
+
+    const repoRoot = process.cwd();
+    const linkedinRoutesSrc = fs.readFileSync(path.join(repoRoot, "server/routes/linkedinRoutes.ts"), "utf-8");
+    const linkedinHelpersSrc = fs.readFileSync(path.join(repoRoot, "server/routes/linkedinTrustHelpers.ts"), "utf-8");
+    assert.ok(linkedinRoutesSrc.includes('from "./linkedinTrustHelpers"'), "Missing linkedinTrustHelpers import in linkedinRoutes.ts");
+    assert.ok(linkedinRoutesSrc.includes('allowedHosts: ["api.linkedin.com"]'), "Missing allowedHosts restriction on LinkedIn OAuth fetch");
+    assert.ok(linkedinRoutesSrc.includes("sandbox"), "Missing CSP sandbox directive on trust-badge.svg");
+    assert.ok(linkedinHelpersSrc.includes("export function computeLinkedInTrustEvaluation("), "Missing computeLinkedInTrustEvaluation export in linkedinTrustHelpers.ts");
+    assert.ok(linkedinHelpersSrc.includes("export function buildTrustBadgeSvg("), "Missing buildTrustBadgeSvg export in linkedinTrustHelpers.ts");
   });
 
   // =========================================================================
