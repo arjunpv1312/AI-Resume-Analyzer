@@ -1988,6 +1988,19 @@ async function runSuite() {
     assert.ok(pdfPreviewSrc.includes("aria-checked={checked}"), "Missing aria-checked on section switches in PdfExportPreviewModal.tsx");
     assert.ok(pdfPreviewSrc.includes('htmlFor="pdf-candidate-display-name"'), "Missing label htmlFor binding in PdfExportPreviewModal.tsx");
 
+    const scorecardSrc = fs.readFileSync(path.join(repoRoot, "src/components/ScorecardTabView.tsx"), "utf-8");
+    const scorecardReasoningSrc = fs.readFileSync(path.join(repoRoot, "src/components/ScorecardReasoningPanels.tsx"), "utf-8");
+    const scorecardLinkedInSrc = fs.readFileSync(path.join(repoRoot, "src/components/ScorecardLinkedInSection.tsx"), "utf-8");
+    assert.ok(scorecardSrc.includes("<ScorecardReasoningLedger"), "Missing ScorecardReasoningLedger mount in ScorecardTabView.tsx");
+    assert.ok(scorecardSrc.includes("<ScorecardFairnessAuditPanel"), "Missing ScorecardFairnessAuditPanel mount in ScorecardTabView.tsx");
+    assert.ok(scorecardSrc.includes("<ScorecardLinkedInSection"), "Missing ScorecardLinkedInSection mount in ScorecardTabView.tsx");
+    assert.ok(scorecardSrc.includes('role="progressbar"'), "Missing progressbar role on Core Scoring Signals in ScorecardTabView.tsx");
+    assert.ok(scorecardReasoningSrc.includes("export function clampScorePct("), "Missing clampScorePct helper in ScorecardReasoningPanels.tsx");
+    assert.ok(scorecardReasoningSrc.includes("toSafeExternalHref("), "Missing toSafeExternalHref guard in ScorecardReasoningPanels.tsx");
+    assert.ok(scorecardLinkedInSrc.includes("toSafeExternalHref("), "Missing toSafeExternalHref guard in ScorecardLinkedInSection.tsx");
+    assert.ok(scorecardLinkedInSrc.includes('role="progressbar"'), "Missing progressbar role on LinkedIn credibility bar in ScorecardLinkedInSection.tsx");
+    assert.ok(scorecardLinkedInSrc.includes("aria-pressed={linkedInSubView ==="), "Missing aria-pressed state on LinkedIn sub-view toggles");
+
     const guideModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/AtsGuideModal.tsx"), "utf-8");
     assert.ok(guideModalSrc.includes('role="dialog"'), "Missing role=dialog in AtsGuideModal.tsx");
     assert.ok(guideModalSrc.includes('aria-modal="true"'), "Missing aria-modal=true in AtsGuideModal.tsx");
