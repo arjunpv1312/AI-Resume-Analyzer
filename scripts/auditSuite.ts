@@ -2035,6 +2035,18 @@ async function runSuite() {
     assert.ok(landingTrustSrc.includes('htmlFor="portfolio-url-input"'), "Missing htmlFor binding on portfolio URL input in LandingTrustSections.tsx");
     assert.ok(landingTrustSrc.includes("toSafeExternalHref("), "Missing toSafeExternalHref guard in LandingTrustSections.tsx");
 
+    const copilotSrc = fs.readFileSync(path.join(repoRoot, "src/components/AtsCopilotChat.tsx"), "utf-8");
+    const copilotHeaderSrc = fs.readFileSync(path.join(repoRoot, "src/components/AtsCopilotHeader.tsx"), "utf-8");
+    const copilotMsgSrc = fs.readFileSync(path.join(repoRoot, "src/components/AtsCopilotMessageItem.tsx"), "utf-8");
+    assert.ok(copilotSrc.includes("<AtsCopilotTopBar"), "Missing AtsCopilotTopBar mount in AtsCopilotChat.tsx");
+    assert.ok(copilotSrc.includes("<AtsCopilotFixAllBanner"), "Missing AtsCopilotFixAllBanner mount in AtsCopilotChat.tsx");
+    assert.ok(copilotSrc.includes("<AtsCopilotMessageItem"), "Missing AtsCopilotMessageItem mount in AtsCopilotChat.tsx");
+    assert.ok(copilotSrc.includes('aria-label="Message ATS Copilot"'), "Missing message input aria-label in AtsCopilotChat.tsx");
+    assert.ok(copilotSrc.includes('aria-live="polite"'), "Missing aria-live status in AtsCopilotChat.tsx");
+    assert.ok(copilotHeaderSrc.includes("aria-pressed={active}"), "Missing aria-pressed on persona switcher in AtsCopilotHeader.tsx");
+    assert.ok(copilotHeaderSrc.includes("aria-expanded={isFixAllPreviewOpen}"), "Missing aria-expanded on batch preview toggle in AtsCopilotHeader.tsx");
+    assert.ok(copilotMsgSrc.includes("aria-expanded={showDiff}"), "Missing aria-expanded on patch diff toggle in AtsCopilotMessageItem.tsx");
+
     const guideModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/AtsGuideModal.tsx"), "utf-8");
     assert.ok(guideModalSrc.includes('role="dialog"'), "Missing role=dialog in AtsGuideModal.tsx");
     assert.ok(guideModalSrc.includes('aria-modal="true"'), "Missing aria-modal=true in AtsGuideModal.tsx");
