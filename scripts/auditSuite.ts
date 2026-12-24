@@ -1908,6 +1908,17 @@ async function runSuite() {
     assert.ok(linkedinSectionsSrc.includes('htmlFor="linkedin-public-profile-url"'), "Missing htmlFor binding on LinkedIn URL field");
     assert.ok(linkedinSectionsSrc.includes('htmlFor="linkedin-profile-text-input"'), "Missing htmlFor binding on LinkedIn profile textarea");
 
+    const connectModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/ConnectLinkedInModal.tsx"), "utf-8");
+    const connectSectionsSrc = fs.readFileSync(path.join(repoRoot, "src/components/ConnectLinkedInSections.tsx"), "utf-8");
+    const connectHelpersSrc = fs.readFileSync(path.join(repoRoot, "src/utils/linkedinConnectHelpers.ts"), "utf-8");
+    assert.ok(connectModalSrc.includes("<LinkedInImportProgressCard"), "Missing LinkedInImportProgressCard mount in ConnectLinkedInModal.tsx");
+    assert.ok(connectModalSrc.includes("<LinkedInTrustScorePanel"), "Missing LinkedInTrustScorePanel mount in ConnectLinkedInModal.tsx");
+    assert.ok(connectModalSrc.includes('htmlFor="connect-linkedin-url-input"'), "Missing htmlFor binding on Connect LinkedIn URL field");
+    assert.ok(connectModalSrc.includes('htmlFor="connect-linkedin-profile-data"'), "Missing htmlFor binding on Connect LinkedIn profile textarea");
+    assert.ok(connectModalSrc.includes("isValidLinkedInProfileUrl("), "Missing strict LinkedIn hostname validation in ConnectLinkedInModal.tsx");
+    assert.ok(connectSectionsSrc.includes('role="progressbar"'), "Missing progressbar role in ConnectLinkedInSections.tsx");
+    assert.ok(connectHelpersSrc.includes("export function isValidLinkedInProfileUrl("), "Missing isValidLinkedInProfileUrl helper in linkedinConnectHelpers.ts");
+
     const badgeCardSrc = fs.readFileSync(path.join(repoRoot, "src/components/VerifiedTrustBadgeCard.tsx"), "utf-8");
     const badgeRendererSrc = fs.readFileSync(path.join(repoRoot, "src/utils/trustBadgeRenderer.ts"), "utf-8");
     assert.ok(badgeCardSrc.includes("<TrustBadgeShareStudio"), "Missing TrustBadgeShareStudio mount in VerifiedTrustBadgeCard.tsx");
