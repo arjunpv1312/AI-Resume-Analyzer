@@ -2056,6 +2056,14 @@ async function runSuite() {
     assert.ok(copilotHeaderSrc.includes("aria-expanded={isFixAllPreviewOpen}"), "Missing aria-expanded on batch preview toggle in AtsCopilotHeader.tsx");
     assert.ok(copilotMsgSrc.includes("aria-expanded={showDiff}"), "Missing aria-expanded on patch diff toggle in AtsCopilotMessageItem.tsx");
 
+    const shareModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/ShareTrustScoreModal.tsx"), "utf-8");
+    const shareRendererSrc = fs.readFileSync(path.join(repoRoot, "src/utils/trustScoreCardRenderer.ts"), "utf-8");
+    assert.ok(shareModalSrc.includes("drawTrustScoreCardCanvas("), "Missing drawTrustScoreCardCanvas call in ShareTrustScoreModal.tsx");
+    assert.ok(shareModalSrc.includes("sanitizeDownloadFilenameStem("), "Missing sanitizeDownloadFilenameStem guard in ShareTrustScoreModal.tsx");
+    assert.ok(shareModalSrc.includes('htmlFor="share-card-display-name"'), "Missing htmlFor binding on display name input in ShareTrustScoreModal.tsx");
+    assert.ok(shareRendererSrc.includes("export function clampTrustCardScore("), "Missing clampTrustCardScore helper in trustScoreCardRenderer.ts");
+    assert.ok(shareRendererSrc.includes("export function drawTrustScoreCardCanvas("), "Missing drawTrustScoreCardCanvas export in trustScoreCardRenderer.ts");
+
     const guideModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/AtsGuideModal.tsx"), "utf-8");
     assert.ok(guideModalSrc.includes('role="dialog"'), "Missing role=dialog in AtsGuideModal.tsx");
     assert.ok(guideModalSrc.includes('aria-modal="true"'), "Missing aria-modal=true in AtsGuideModal.tsx");
