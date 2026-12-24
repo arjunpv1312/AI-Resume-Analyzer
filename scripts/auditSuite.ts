@@ -278,6 +278,17 @@ async function runSuite() {
       projects: [{ id: "proj-1", name: "Vector Engine 🚀", description: "High-throughput indexer → 50K QPS", bulletPoints: ["Cut memory 35% ✓"] }],
     });
     assert.ok(pdfBlob instanceof Blob && pdfBlob.size > 500, "Generated PDF Blob must be non-empty");
+
+    const repoRoot = process.cwd();
+    const dossierPdfSrc = fs.readFileSync(path.join(repoRoot, "src/utils/networkDossierPdf.ts"), "utf-8");
+    const dossierSecSrc = fs.readFileSync(path.join(repoRoot, "src/utils/networkDossierSections.ts"), "utf-8");
+    assert.ok(dossierPdfSrc.includes('from "./networkDossierSections"'), "Missing networkDossierSections import in networkDossierPdf.ts");
+    assert.ok(dossierPdfSrc.includes("clampDossierScore("), "Missing clampDossierScore guard in networkDossierPdf.ts");
+    assert.ok(dossierPdfSrc.includes("sanitizeDownloadFilenameStem("), "Missing sanitizeDownloadFilenameStem guard in networkDossierPdf.ts");
+    assert.ok(dossierSecSrc.includes("export function clampDossierScore("), "Missing clampDossierScore export in networkDossierSections.ts");
+    assert.ok(dossierSecSrc.includes("export function drawDossierNetworkDiagram("), "Missing drawDossierNetworkDiagram export in networkDossierSections.ts");
+    assert.ok(dossierSecSrc.includes("export function drawDossierReferralPlaybook("), "Missing drawDossierReferralPlaybook export in networkDossierSections.ts");
+    assert.ok(dossierSecSrc.includes("sanitizeWinAnsi("), "Missing sanitizeWinAnsi guard in networkDossierSections.ts");
   });
 
   // =========================================================================

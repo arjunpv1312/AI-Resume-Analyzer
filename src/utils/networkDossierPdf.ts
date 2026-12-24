@@ -1,4 +1,4 @@
-import { PDFDocument, PDFPage, PDFFont, RGB, rgb, StandardFonts } from "pdf-lib";
+import { PDFDocument, PDFPage, StandardFonts } from "pdf-lib";
 import {
   CIRCLE_CONFIG,
   CircleCategory,
@@ -6,6 +6,18 @@ import {
 } from "../components/LinkedInConnectionNetwork";
 import { sanitizeWinAnsi, wrapWinAnsiText as wrapText } from "./pdfTextHelpers";
 import { sanitizeDownloadFilenameStem, triggerBlobDownload } from "./fileDownload";
+import {
+  clampDossierScore,
+  createDossierPalette,
+  DOSSIER_LAYOUT,
+  drawDossierCircleTable,
+  drawDossierFooters,
+  drawDossierNetworkDiagram,
+  drawDossierReferralPlaybook,
+  type DossierCursor,
+} from "./networkDossierSections";
+
+export { clampDossierScore };
 
 export interface NetworkDossierTrustFactor {
   name: string;
@@ -31,15 +43,6 @@ export interface NetworkDossierInput {
     missingFromLinkedIn?: string[];
   };
   overallAtsScore?: number;
-}
-
-function hexToRgb(hex: string): RGB {
-  const cleaned = hex.replace("#", "");
-  if (cleaned.length !== 6) return rgb(0.43, 0.16, 0.85);
-  const r = parseInt(cleaned.slice(0, 2), 16) / 255;
-  const g = parseInt(cleaned.slice(2, 4), 16) / 255;
-  const b = parseInt(cleaned.slice(4, 6), 16) / 255;
-  return rgb(r, g, b);
 }
 
 function deriveCleanHandle(linkedinUrl?: string): string {
@@ -73,46 +76,29 @@ export async function generateNetworkDossierPdfBlob(
   const regularFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
-  const pageWidth = 612; // US Letter
-  const pageHeight = 792;
-  const marginX = 40;
-  const marginTop = 42;
-  const marginBottom = 46;
-  const contentWidth = pageWidth - marginX * 2;
-
-  const palette = {
-    navy: rgb(0.04, 0.04, 0.05),
-    slate: rgb(0.24, 0.24, 0.28),
-    muted: rgb(0.45, 0.45, 0.5),
-    border: rgb(0.86, 0.86, 0.9),
-    surface: rgb(0.97, 0.96, 0.99),
-    surfaceDark: rgb(0.04, 0.04, 0.06),
-    teal: rgb(0.43, 0.16, 0.85), // Deep Violet primary accent
-    blue: rgb(0.58, 0.2, 0.92), // Royal Purple secondary accent
-    emerald: rgb(0.36, 0.13, 0.71), // Dark Violet high-trust accent
-    amber: rgb(0.66, 0.33, 0.97), // Soft Lavender secondary accent
-    white: rgb(1, 1, 1),
-  };
+  const layout = DOSSIER_LAYOUT;
+  const { pageWidth, pageHeight, marginX, marginTop, marginBottom, contentWidth } = layout;
+  const palette = createDossierPalette();
 
   const candidateName = sanitizeWinAnsi(input.candidateName || "Executive Candidate");
   const targetRole = sanitizeWinAnsi(input.targetRole || "Executive Leadership");
   const cleanHandle = deriveCleanHandle(input.linkedinUrl);
   const effectiveScore =
     typeof input.credibilityScore === "number"
-      ? Math.max(0, Math.min(100, Math.round(input.credibilityScore)))
+      ? clampDossierScore(input.credibilityScore, input.linkedinUrl?.trim() ? 86 : 78)
       : input.linkedinUrl?.trim()
-      ? 86
-      : 78;
+        ? 86
+        : 78;
   const isLiveVerified = typeof input.credibilityScore === "number";
   const resolvedTier = sanitizeWinAnsi(
     input.credibilityTier ||
       (effectiveScore >= 88
         ? "Verified High Credibility"
         : effectiveScore >= 75
-        ? "Strong Profile Credibility"
-        : effectiveScore >= 62
-        ? "Moderate Credibility"
-        : "Baseline Verification")
+          ? "Strong Profile Credibility"
+          : effectiveScore >= 62
+            ? "Moderate Credibility"
+            : "Baseline Verification")
   );
   const credentialId = deriveCredentialId(candidateName, cleanHandle, effectiveScore);
 
@@ -120,7 +106,7 @@ export async function generateNetworkDossierPdfBlob(
     input.trustFactors && input.trustFactors.length > 0
       ? input.trustFactors.slice(0, 6).map((tf) => ({
           name: sanitizeWinAnsi(tf.name),
-          score: Math.max(0, Math.min(100, Math.round(tf.score))),
+          score: clampDossierScore(tf.score, 0),
           weight: tf.weight ? sanitizeWinAnsi(tf.weight) : undefined,
           status: tf.status ? sanitizeWinAnsi(tf.status) : undefined,
         }))
@@ -192,9 +178,21 @@ export async function generateNetworkDossierPdfBlob(
     }
   };
 
-  // ===========================================================================
-  // HEADER BANNER (Page 1)
-  // ===========================================================================
+  const cursor: DossierCursor = {
+    getPage: () => page,
+    getY: () => y,
+    setY: (nextY) => {
+      y = nextY;
+    },
+    ensureSpace,
+    drawSectionHeading,
+    regularFont,
+    boldFont,
+    palette,
+    layout,
+  };
+
+  // Header Banner (Page 1)
   const bannerHeight = 84;
   page.drawRectangle({
     x: marginX,
@@ -227,7 +225,7 @@ export async function generateNetworkDossierPdfBlob(
     y: y - 59,
     size: 9,
     font: regularFont,
-    color: rgb(0.76, 0.76, 0.82),
+    color: palette.border,
   });
 
   page.drawText(`Credential ID: ${credentialId}  |  Generated: ${generatedAt}`, {
@@ -235,7 +233,7 @@ export async function generateNetworkDossierPdfBlob(
     y: y - 74,
     size: 8,
     font: regularFont,
-    color: rgb(0.62, 0.62, 0.7),
+    color: palette.muted,
   });
 
   // Right Score Callout Box inside Header Banner
@@ -248,7 +246,7 @@ export async function generateNetworkDossierPdfBlob(
     y: scoreBoxY,
     width: scoreBoxW,
     height: scoreBoxH,
-    color: rgb(0.09, 0.05, 0.16),
+    color: palette.surfaceDark,
     borderColor: palette.teal,
     borderWidth: 1,
   });
@@ -274,12 +272,15 @@ export async function generateNetworkDossierPdfBlob(
 
   y -= bannerHeight + 14;
 
-  // ===========================================================================
-  // KPI STRIP (4 Summary Metrics)
-  // ===========================================================================
+  // KPI Strip (4 Summary Metrics)
   const kpiGap = 10;
   const kpiW = (contentWidth - kpiGap * 3) / 4;
   const kpiH = 44;
+  const safeAtsScore =
+    typeof input.overallAtsScore === "number"
+      ? clampDossierScore(input.overallAtsScore, effectiveScore)
+      : null;
+
   const kpis = [
     {
       label: "CREDIBILITY TIER",
@@ -301,7 +302,7 @@ export async function generateNetworkDossierPdfBlob(
     },
     {
       label: "EXECUTIVE FIT",
-      value: typeof input.overallAtsScore === "number" ? `${Math.round(input.overallAtsScore)}% ATS` : `${effectiveScore}% Trust`,
+      value: safeAtsScore !== null ? `${safeAtsScore}% ATS` : `${effectiveScore}% Trust`,
       sub: "Cross-Vector Signal",
       accent: palette.amber,
     },
@@ -318,34 +319,14 @@ export async function generateNetworkDossierPdfBlob(
       borderColor: palette.border,
       borderWidth: 0.8,
     });
-    page.drawText(kpi.label, {
-      x: kx + 8,
-      y: y - 12,
-      size: 6.8,
-      font: boldFont,
-      color: palette.muted,
-    });
-    page.drawText(kpi.value, {
-      x: kx + 8,
-      y: y - 26,
-      size: 10,
-      font: boldFont,
-      color: palette.navy,
-    });
-    page.drawText(kpi.sub, {
-      x: kx + 8,
-      y: y - 38,
-      size: 7,
-      font: regularFont,
-      color: kpi.accent,
-    });
+    page.drawText(kpi.label, { x: kx + 8, y: y - 12, size: 6.8, font: boldFont, color: palette.muted });
+    page.drawText(kpi.value, { x: kx + 8, y: y - 26, size: 10, font: boldFont, color: palette.navy });
+    page.drawText(kpi.sub, { x: kx + 8, y: y - 38, size: 7, font: regularFont, color: kpi.accent });
   });
 
   y -= kpiH + 14;
 
-  // ===========================================================================
-  // SECTION 1: TRUST METRICS & FACTOR BREAKDOWN
-  // ===========================================================================
+  // Section 1: Trust Metrics & Factor Breakdown
   drawSectionHeading(
     "1. Trust Credibility Vector Breakdown",
     "Audited alignment across identity, seniority, work tenure, endorsements, and academic credentials."
@@ -371,13 +352,7 @@ export async function generateNetworkDossierPdfBlob(
       });
 
       const titleText = tf.name.length > 30 ? `${tf.name.slice(0, 28)}..` : tf.name;
-      page.drawText(titleText, {
-        x: fx + 10,
-        y: fy + 24,
-        size: 8.5,
-        font: boldFont,
-        color: palette.navy,
-      });
+      page.drawText(titleText, { x: fx + 10, y: fy + 24, size: 8.5, font: boldFont, color: palette.navy });
 
       const scoreBadge = `${tf.score}%${tf.weight ? ` (${tf.weight})` : ""}`;
       const badgeW = boldFont.widthOfTextAtSize(scoreBadge, 8.5);
@@ -389,16 +364,9 @@ export async function generateNetworkDossierPdfBlob(
         color: tf.score >= 85 ? palette.emerald : tf.score >= 70 ? palette.blue : palette.amber,
       });
 
-      // Progress Track & Fill
       const barW = colW - 20;
       const barY = fy + 10;
-      page.drawRectangle({
-        x: fx + 10,
-        y: barY,
-        width: barW,
-        height: 6,
-        color: rgb(0.87, 0.9, 0.94),
-      });
+      page.drawRectangle({ x: fx + 10, y: barY, width: barW, height: 6, color: palette.border });
       page.drawRectangle({
         x: fx + 10,
         y: barY,
@@ -412,9 +380,7 @@ export async function generateNetworkDossierPdfBlob(
 
   // Optional Verification Summary & Profile Headline Comparison
   const summaryNotes: string[] = [];
-  if (input.verificationSummary) {
-    summaryNotes.push(`Audit Summary: ${input.verificationSummary}`);
-  }
+  if (input.verificationSummary) summaryNotes.push(`Audit Summary: ${input.verificationSummary}`);
   if (input.linkedinComparison?.hasLinkedIn) {
     if (input.linkedinComparison.linkedinHeadline) {
       summaryNotes.push(`LinkedIn Headline: ${input.linkedinComparison.linkedinHeadline}`);
@@ -423,84 +389,33 @@ export async function generateNetworkDossierPdfBlob(
       summaryNotes.push(`Cross-Vector Match: ${input.linkedinComparison.matchAnalysis}`);
     }
   }
-  if (summaryNotes.length > 0) {
-    for (const note of summaryNotes) {
-      const lines = wrapText(note, contentWidth - 16, regularFont, 8.5);
-      const boxH = lines.length * 11 + 10;
-      ensureSpace(boxH + 6);
-      page.drawRectangle({
-        x: marginX,
-        y: y - boxH,
-        width: contentWidth,
-        height: boxH,
-        color: rgb(0.96, 0.95, 0.99),
-        borderColor: palette.border,
-        borderWidth: 0.7,
-      });
-      let lineY = y - 13;
-      for (const ln of lines) {
-        page.drawText(ln, {
-          x: marginX + 8,
-          y: lineY,
-          size: 8.5,
-          font: regularFont,
-          color: palette.slate,
-        });
-        lineY -= 11;
-      }
-      y -= boxH + 6;
+  for (const note of summaryNotes) {
+    const lines = wrapText(note, contentWidth - 16, regularFont, 8.5);
+    const boxH = lines.length * 11 + 10;
+    ensureSpace(boxH + 6);
+    page.drawRectangle({
+      x: marginX,
+      y: y - boxH,
+      width: contentWidth,
+      height: boxH,
+      color: palette.surface,
+      borderColor: palette.border,
+      borderWidth: 0.7,
+    });
+    let lineY = y - 13;
+    for (const ln of lines) {
+      page.drawText(ln, { x: marginX + 8, y: lineY, size: 8.5, font: regularFont, color: palette.slate });
+      lineY -= 11;
     }
+    y -= boxH + 6;
   }
 
-  // ===========================================================================
-  // SECTION 2: VECTOR NETWORK GRAPH TOPOLOGY & CIRCLE DISTRIBUTION
-  // ===========================================================================
+  // Section 2: Vector Network Graph Topology & Circle Coverage Table
   drawSectionHeading(
     "2. Professional Network Graph & Industry Circle Map",
     "Radial topology of candidate connections across 5 executive referral clusters (1st-degree direct & 2nd-degree warm paths)."
   );
-
-  const diagramH = 228;
-  ensureSpace(diagramH + 14);
-
-  // Dark canvas backdrop for sharp graph readability
-  page.drawRectangle({
-    x: marginX,
-    y: y - diagramH,
-    width: contentWidth,
-    height: diagramH,
-    color: palette.surfaceDark,
-    borderColor: palette.teal,
-    borderWidth: 0.9,
-  });
-
-  const centerX = marginX + contentWidth / 2;
-  const centerY = y - diagramH / 2 + 6;
   const circleCats = Object.keys(CIRCLE_CONFIG) as CircleCategory[];
-  const hubRadiusDist = 66;
-  const contactRadiusDist = 104;
-
-  // Compute hub positions symmetrically around center
-  const hubCoords: Record<CircleCategory, { x: number; y: number; angle: number }> = {} as any;
-  circleCats.forEach((cat, idx) => {
-    const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / circleCats.length;
-    const hx = centerX + Math.cos(angle) * (hubRadiusDist * 1.35);
-    const hy = centerY + Math.sin(angle) * (hubRadiusDist * 0.95);
-    hubCoords[cat] = { x: hx, y: hy, angle };
-  });
-
-  // Draw Candidate -> Hub lines
-  circleCats.forEach((cat) => {
-    const hub = hubCoords[cat];
-    page.drawLine({
-      start: { x: centerX, y: centerY },
-      end: { x: hub.x, y: hub.y },
-      thickness: 1.4,
-      color: rgb(0.49, 0.23, 0.93),
-    });
-  });
-
-  // Draw Contacts clustered near their Circle Hub
   const byCircle: Record<CircleCategory, typeof contacts> = {
     faang: [],
     scaleup: [],
@@ -510,299 +425,14 @@ export async function generateNetworkDossierPdfBlob(
   };
   contacts.forEach((c) => byCircle[c.circle].push(c));
 
-  circleCats.forEach((cat) => {
-    const hub = hubCoords[cat];
-    const group = byCircle[cat];
-    const spread = 0.44;
-    group.forEach((contact, idx) => {
-      const offset = group.length === 1 ? 0 : (idx - (group.length - 1) / 2) * spread;
-      const cAngle = hub.angle + offset;
-      const cx = centerX + Math.cos(cAngle) * (contactRadiusDist * 1.48);
-      const cy = centerY + Math.sin(cAngle) * (contactRadiusDist * 0.92);
+  drawDossierNetworkDiagram(cursor, circleCats, byCircle);
+  drawDossierCircleTable(cursor, circleCats, byCircle);
 
-      // Edge from Hub to Contact
-      page.drawLine({
-        start: { x: hub.x, y: hub.y },
-        end: { x: cx, y: cy },
-        thickness: contact.degree === "1st" ? 1.1 : 0.7,
-        color:
-          contact.degree === "1st"
-            ? rgb(0.55, 0.36, 0.96)
-            : rgb(0.75, 0.52, 0.99),
-      });
+  // Section 3: Ranked Referral Contacts & Warm Intro Playbook
+  drawDossierReferralPlaybook(cursor, contacts);
 
-      // Contact Node Circle
-      page.drawCircle({
-        x: cx,
-        y: cy,
-        size: contact.degree === "1st" ? 6.5 : 5.2,
-        color: rgb(0.05, 0.05, 0.08),
-        borderColor:
-          contact.degree === "1st"
-            ? rgb(0.55, 0.36, 0.96)
-            : rgb(0.75, 0.52, 0.99),
-        borderWidth: 1.4,
-      });
-
-      // Contact Name Label (positioned radially outward)
-      const labelText = sanitizeWinAnsi(`${contact.name} (${contact.company})`);
-      const labelSize = 6.3;
-      const lw = regularFont.widthOfTextAtSize(labelText, labelSize);
-      const isRightSide = cx >= centerX;
-      const lx = isRightSide ? cx + 9 : cx - lw - 9;
-      const ly = cy - 2;
-      page.drawText(labelText, {
-        x: Math.max(marginX + 6, Math.min(pageWidth - marginX - lw - 6, lx)),
-        y: ly,
-        size: labelSize,
-        font: regularFont,
-        color: rgb(0.9, 0.9, 0.94),
-      });
-    });
-  });
-
-  // Draw Hub Nodes over edges
-  circleCats.forEach((cat) => {
-    const hub = hubCoords[cat];
-    const hubColor = hexToRgb(CIRCLE_CONFIG[cat].color);
-    page.drawCircle({
-      x: hub.x,
-      y: hub.y,
-      size: 10,
-      color: rgb(0.07, 0.07, 0.1),
-      borderColor: hubColor,
-      borderWidth: 1.8,
-    });
-    const shortHub = sanitizeWinAnsi(CIRCLE_CONFIG[cat].label.split(" ")[0]);
-    const hw = boldFont.widthOfTextAtSize(shortHub, 6.2);
-    page.drawText(shortHub, {
-      x: hub.x - hw / 2,
-      y: hub.y - 2,
-      size: 6.2,
-      font: boldFont,
-      color: hubColor,
-    });
-  });
-
-  // Draw Candidate Center Node on top
-  page.drawCircle({
-    x: centerX,
-    y: centerY,
-    size: 16,
-    color: rgb(0.14, 0.07, 0.28),
-    borderColor: palette.teal,
-    borderWidth: 2.2,
-  });
-  const youW = boldFont.widthOfTextAtSize("YOU", 7.5);
-  page.drawText("YOU", {
-    x: centerX - youW / 2,
-    y: centerY - 2.5,
-    size: 7.5,
-    font: boldFont,
-    color: rgb(0.84, 0.74, 0.99),
-  });
-
-  // Diagram Legend Bar at bottom inside dark frame
-  page.drawText(
-    "Legend:  Deep Violet Center = Candidate   |   Violet Node = 1st-Degree Direct   |   Lavender Node = 2nd-Degree Warm Intro   |   Ring = Circle Hub",
-    {
-      x: marginX + 12,
-      y: y - diagramH + 9,
-      size: 6.5,
-      font: regularFont,
-      color: rgb(0.7, 0.7, 0.78),
-    }
-  );
-
-  y -= diagramH + 12;
-
-  // Circle Coverage Summary Table
-  const rowH = 18;
-  ensureSpace(rowH * (circleCats.length + 2));
-  page.drawRectangle({
-    x: marginX,
-    y: y - rowH,
-    width: contentWidth,
-    height: rowH,
-    color: palette.navy,
-  });
-  page.drawText("INDUSTRY CIRCLE", { x: marginX + 8, y: y - 12, size: 7.5, font: boldFont, color: palette.white });
-  page.drawText("CONTACTS", { x: marginX + 165, y: y - 12, size: 7.5, font: boldFont, color: palette.white });
-  page.drawText("AVG MATCH", { x: marginX + 225, y: y - 12, size: 7.5, font: boldFont, color: palette.white });
-  page.drawText("STRATEGIC FOCUS", { x: marginX + 290, y: y - 12, size: 7.5, font: boldFont, color: palette.white });
-  y -= rowH;
-
-  circleCats.forEach((cat, idx) => {
-    const group = byCircle[cat];
-    const avg = group.length
-      ? Math.round(group.reduce((s, c) => s + c.referralScore, 0) / group.length)
-      : 0;
-    page.drawRectangle({
-      x: marginX,
-      y: y - rowH,
-      width: contentWidth,
-      height: rowH,
-      color: idx % 2 === 0 ? palette.surface : palette.white,
-      borderColor: palette.border,
-      borderWidth: 0.4,
-    });
-    page.drawText(sanitizeWinAnsi(CIRCLE_CONFIG[cat].label), {
-      x: marginX + 8,
-      y: y - 12,
-      size: 8,
-      font: boldFont,
-      color: palette.navy,
-    });
-    page.drawText(`${group.length}`, {
-      x: marginX + 178,
-      y: y - 12,
-      size: 8,
-      font: regularFont,
-      color: palette.slate,
-    });
-    page.drawText(`${avg}%`, {
-      x: marginX + 235,
-      y: y - 12,
-      size: 8,
-      font: boldFont,
-      color: palette.teal,
-    });
-    const desc = sanitizeWinAnsi(CIRCLE_CONFIG[cat].description);
-    page.drawText(desc.length > 52 ? `${desc.slice(0, 50)}..` : desc, {
-      x: marginX + 290,
-      y: y - 12,
-      size: 7.5,
-      font: regularFont,
-      color: palette.muted,
-    });
-    y -= rowH;
-  });
-
-  // ===========================================================================
-  // SECTION 3: RANKED REFERRAL CONTACTS & WARM INTRO PLAYBOOK
-  // ===========================================================================
-  y -= 10;
-  drawSectionHeading(
-    "3. Ranked Referral Pathways & Warm Intro Playbook",
-    "Prioritized executive contacts ordered by referral match score, mutual connections, and tailored outreach notes."
-  );
-
-  for (let i = 0; i < contacts.length; i++) {
-    const c = contacts[i];
-    const introLines = wrapText(
-      `Warm Path: ${c.warmIntroVia || "Direct"}  |  Hiring Signal: ${c.hiringStatus}`,
-      contentWidth - 20,
-      regularFont,
-      8
-    );
-    const noteLines = wrapText(
-      `Outreach Draft: "${c.suggestedNote}"`,
-      contentWidth - 20,
-      regularFont,
-      7.8
-    );
-    const blockH = 26 + introLines.length * 10.5 + noteLines.length * 10 + 8;
-
-    ensureSpace(blockH + 8);
-
-    page.drawRectangle({
-      x: marginX,
-      y: y - blockH,
-      width: contentWidth,
-      height: blockH,
-      color: i % 2 === 0 ? palette.surface : palette.white,
-      borderColor: palette.border,
-      borderWidth: 0.7,
-    });
-
-    // Left colored stripe indicator inside card bounds
-    page.drawRectangle({
-      x: marginX,
-      y: y - blockH,
-      width: 3.5,
-      height: blockH,
-      color: c.degree === "1st" ? palette.emerald : palette.amber,
-    });
-
-    const headerTitle = sanitizeWinAnsi(
-      `${i + 1}. ${c.name} — ${c.role} at ${c.company}`
-    );
-    page.drawText(headerTitle, {
-      x: marginX + 10,
-      y: y - 14,
-      size: 9,
-      font: boldFont,
-      color: palette.navy,
-    });
-
-    const rightTag = sanitizeWinAnsi(
-      `${c.degree} Degree  |  ${CIRCLE_CONFIG[c.circle].label.split(" ")[0]}  |  ${c.referralScore}% Match`
-    );
-    const tagW = boldFont.widthOfTextAtSize(rightTag, 8);
-    page.drawText(rightTag, {
-      x: marginX + contentWidth - tagW - 10,
-      y: y - 14,
-      size: 8,
-      font: boldFont,
-      color: c.degree === "1st" ? palette.emerald : palette.amber,
-    });
-
-    let cursorY = y - 27;
-    for (const ln of introLines) {
-      page.drawText(ln, {
-        x: marginX + 10,
-        y: cursorY,
-        size: 8,
-        font: boldFont,
-        color: palette.slate,
-      });
-      cursorY -= 10.5;
-    }
-    for (const ln of noteLines) {
-      page.drawText(ln, {
-        x: marginX + 10,
-        y: cursorY,
-        size: 7.8,
-        font: regularFont,
-        color: palette.muted,
-      });
-      cursorY -= 10;
-    }
-
-    y -= blockH + 7;
-  }
-
-  // ===========================================================================
-  // FOOTER STAMP ON EVERY PAGE
-  // ===========================================================================
-  const totalPages = pages.length;
-  pages.forEach((p, idx) => {
-    p.drawLine({
-      start: { x: marginX, y: 30 },
-      end: { x: pageWidth - marginX, y: 30 },
-      thickness: 0.5,
-      color: palette.border,
-    });
-    p.drawText(
-      `Executive Network & Trust Dossier  |  ${candidateName} (${credentialId})`,
-      {
-        x: marginX,
-        y: 18,
-        size: 7.5,
-        font: regularFont,
-        color: palette.muted,
-      }
-    );
-    const pageLabel = `Page ${idx + 1} of ${totalPages}`;
-    const plW = regularFont.widthOfTextAtSize(pageLabel, 7.5);
-    p.drawText(pageLabel, {
-      x: pageWidth - marginX - plW,
-      y: 18,
-      size: 7.5,
-      font: regularFont,
-      color: palette.muted,
-    });
-  });
+  // Footer Stamp on Every Page
+  drawDossierFooters(pages, cursor, candidateName, credentialId);
 
   const bytes = await pdfDoc.save();
   return new Blob([bytes], { type: "application/pdf" });
