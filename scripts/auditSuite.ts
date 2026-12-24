@@ -2001,6 +2001,20 @@ async function runSuite() {
     assert.ok(scorecardLinkedInSrc.includes('role="progressbar"'), "Missing progressbar role on LinkedIn credibility bar in ScorecardLinkedInSection.tsx");
     assert.ok(scorecardLinkedInSrc.includes("aria-pressed={linkedInSubView ==="), "Missing aria-pressed state on LinkedIn sub-view toggles");
 
+    const landingSrc = fs.readFileSync(path.join(repoRoot, "src/components/LandingWorkspace.tsx"), "utf-8");
+    const landingInputsSrc = fs.readFileSync(path.join(repoRoot, "src/components/LandingInputPanels.tsx"), "utf-8");
+    const landingTrustSrc = fs.readFileSync(path.join(repoRoot, "src/components/LandingTrustSections.tsx"), "utf-8");
+    assert.ok(landingSrc.includes("<LandingResumeInputCard"), "Missing LandingResumeInputCard mount in LandingWorkspace.tsx");
+    assert.ok(landingSrc.includes("<LandingJobDescriptionCard"), "Missing LandingJobDescriptionCard mount in LandingWorkspace.tsx");
+    assert.ok(landingSrc.includes("<LandingHowItWorksSection"), "Missing LandingHowItWorksSection mount in LandingWorkspace.tsx");
+    assert.ok(landingSrc.includes('role="alert"'), "Missing role=alert on error banner in LandingWorkspace.tsx");
+    assert.ok(landingInputsSrc.includes("aria-pressed={resumeInputMode ==="), "Missing aria-pressed on resume input mode toggles in LandingInputPanels.tsx");
+    assert.ok(landingInputsSrc.includes('aria-label="Target job description"'), "Missing aria-label on target JD textarea in LandingInputPanels.tsx");
+    assert.ok(landingTrustSrc.includes("export function clampTrustPct("), "Missing clampTrustPct helper in LandingTrustSections.tsx");
+    assert.ok(landingTrustSrc.includes('role="progressbar"'), "Missing progressbar role on LinkedIn credibility score in LandingTrustSections.tsx");
+    assert.ok(landingTrustSrc.includes('htmlFor="portfolio-url-input"'), "Missing htmlFor binding on portfolio URL input in LandingTrustSections.tsx");
+    assert.ok(landingTrustSrc.includes("toSafeExternalHref("), "Missing toSafeExternalHref guard in LandingTrustSections.tsx");
+
     const guideModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/AtsGuideModal.tsx"), "utf-8");
     assert.ok(guideModalSrc.includes('role="dialog"'), "Missing role=dialog in AtsGuideModal.tsx");
     assert.ok(guideModalSrc.includes('aria-modal="true"'), "Missing aria-modal=true in AtsGuideModal.tsx");
