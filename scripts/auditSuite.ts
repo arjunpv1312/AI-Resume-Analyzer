@@ -1555,6 +1555,15 @@ async function runSuite() {
   // 7. LEVEL 2 AI COACH & LINKEDIN ROUTE HARDENING (SEC-L2-01)
   // =========================================================================
   await testCase("Security/CoachOutputUnit", "coachRoutes & linkedinRoutes validators clamp scores, strip control bytes, bound arrays, and prevent NaN/Infinity weights", () => {
+    const repoRoot = process.cwd();
+    const coachRoutesSrc = fs.readFileSync(path.join(repoRoot, "server/routes/coachRoutes.ts"), "utf-8");
+    const coachPromptsSrc = fs.readFileSync(path.join(repoRoot, "server/routes/coachPrompts.ts"), "utf-8");
+    assert.ok(coachRoutesSrc.includes('from "./coachPrompts"'), "Missing coachPrompts import in server/routes/coachRoutes.ts");
+    assert.ok(coachRoutesSrc.includes("redactSecrets(err.message)"), "Missing redactSecrets guard on non-500 error forwarding in coachRoutes.ts");
+    assert.ok(coachPromptsSrc.includes("export function selectAtsChatModelAndThinking("), "Missing selectAtsChatModelAndThinking helper in coachPrompts.ts");
+    assert.ok(coachPromptsSrc.includes("export const ATS_CHAT_RESPONSE_SCHEMA"), "Missing ATS_CHAT_RESPONSE_SCHEMA in coachPrompts.ts");
+    assert.ok(coachPromptsSrc.includes("SECURITY_BOUNDARY_DIRECTIVE"), "Missing SECURITY_BOUNDARY_DIRECTIVE in coachPrompts.ts");
+
     assert.equal(clampAiScore(9999, 70), 100);
     assert.equal(clampAiScore(-50, 70), 0);
     assert.equal(clampAiScore(Number.NaN, 73), 73);
