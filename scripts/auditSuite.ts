@@ -1992,6 +1992,11 @@ async function runSuite() {
     assert.ok(connectModalSrc.includes('htmlFor="connect-linkedin-url-input"'), "Missing htmlFor binding on Connect LinkedIn URL field");
     assert.ok(connectModalSrc.includes('htmlFor="connect-linkedin-profile-data"'), "Missing htmlFor binding on Connect LinkedIn profile textarea");
     assert.ok(connectModalSrc.includes("isValidLinkedInProfileUrl("), "Missing strict LinkedIn hostname validation in ConnectLinkedInModal.tsx");
+    assert.ok(connectModalSrc.includes("<LinkedInConnectedBanner"), "Missing LinkedInConnectedBanner mount in ConnectLinkedInModal.tsx");
+    assert.ok(connectModalSrc.includes("<LinkedInModalActionFooter"), "Missing LinkedInModalActionFooter mount in ConnectLinkedInModal.tsx");
+    const connectHookSrc = fs.readFileSync(path.join(repoRoot, "src/hooks/useConnectLinkedInFlow.ts"), "utf-8");
+    assert.ok(connectHookSrc.includes("export function useConnectLinkedInFlow("), "Missing useConnectLinkedInFlow export");
+    assert.ok(connectHookSrc.includes("tourTimerRef"), "Missing tour timer cleanup ref in useConnectLinkedInFlow.ts");
     assert.ok(connectSectionsSrc.includes('role="progressbar"'), "Missing progressbar role in ConnectLinkedInSections.tsx");
     assert.ok(connectHelpersSrc.includes("export function isValidLinkedInProfileUrl("), "Missing isValidLinkedInProfileUrl helper in linkedinConnectHelpers.ts");
 

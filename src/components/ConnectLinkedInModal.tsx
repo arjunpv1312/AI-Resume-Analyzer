@@ -1,13 +1,10 @@
-import { useState, useEffect, useRef } from "react";
+import { useEffect } from "react";
 import {
   X,
   Link2,
-  Unlink,
   CheckCircle2,
   AlertCircle,
-  ExternalLink,
   Globe,
-  UserCheck,
   RefreshCw,
   Key,
   ShieldCheck,
@@ -16,14 +13,6 @@ import {
 } from "lucide-react";
 import { toSafeExternalHref } from "../utils/safeUrl";
 import {
-  apiFetchWithTimeout,
-  ApiRequestError,
-  extractApiErrorMessage,
-  parseApiErrorResponse,
-} from "../utils/apiError";
-import {
-  DEMO_LINKEDIN_PROFILE_TEXT,
-  DEMO_LINKEDIN_URL,
   extractLinkedInHandle,
   GRANULAR_STEPS,
   isValidLinkedInProfileUrl,
@@ -31,8 +20,11 @@ import {
   type GranularStep,
   type GranularStepKey,
 } from "../utils/linkedinConnectHelpers";
+import { useConnectLinkedInFlow } from "../hooks/useConnectLinkedInFlow";
 import {
+  LinkedInConnectedBanner,
   LinkedInImportProgressCard,
+  LinkedInModalActionFooter,
   LinkedInTrustScorePanel,
 } from "./ConnectLinkedInSections";
 
@@ -66,68 +58,19 @@ export function ConnectLinkedInModal({
   onOpenWalkthrough,
   onVerificationComplete,
 }: ConnectLinkedInModalProps) {
-  const [url, setUrl] = useState(linkedinUrl || "");
-  const [profileText, setProfileText] = useState(linkedinData || "");
-  const [accessToken, setAccessToken] = useState("");
-  const [showAuthOptions, setShowAuthOptions] = useState(false);
-  const [isRetrieving, setIsRetrieving] = useState(false);
-  const [isVerifyingTrust, setIsVerifyingTrust] = useState(false);
-  const [trustReport, setTrustReport] = useState<any | null>(null);
-  const [credibilityScore, setCredibilityScore] = useState<number | null>(
-    initialTrustScore
-  );
-  const [retrievalStatus, setRetrievalStatus] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [successNotice, setSuccessNotice] = useState(false);
-
-  const [importStep, setImportStep] = useState<
-    GranularStepKey | "complete" | "idle"
-  >("idle");
-  const [importProgress, setImportProgress] = useState(0);
-  const [completedSteps, setCompletedSteps] = useState<GranularStepKey[]>([]);
-
-  const isMountedRef = useRef(true);
-  const timersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
-
-  const clearScheduledTimers = () => {
-    for (const timer of timersRef.current) {
-      clearTimeout(timer);
-    }
-    timersRef.current = [];
-  };
-
-  const scheduleTimer = (fn: () => void, ms: number) => {
-    const timer = setTimeout(() => {
-      if (isMountedRef.current) fn();
-    }, ms);
-    timersRef.current.push(timer);
-    return timer;
-  };
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-      clearScheduledTimers();
-    };
-  }, []);
-
-  useEffect(() => {
-    clearScheduledTimers();
-    setUrl(linkedinUrl || "");
-    setProfileText(linkedinData || "");
-    setAccessToken("");
-    setShowAuthOptions(false);
-    setIsRetrieving(false);
-    setIsVerifyingTrust(false);
-    setCredibilityScore(initialTrustScore);
-    setRetrievalStatus(null);
-    setError(null);
-    setSuccessNotice(false);
-    setImportStep("idle");
-    setImportProgress(0);
-    setCompletedSteps([]);
-  }, [linkedinUrl, linkedinData, initialTrustScore, isOpen]);
+  const flow = useConnectLinkedInFlow({
+    isOpen,
+    linkedinUrl,
+    linkedinData,
+    resumeContext,
+    resumeData,
+    initialTrustScore,
+    onClose,
+    onSave,
+    onDisconnect,
+    onOpenWalkthrough,
+    onVerificationComplete,
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -140,270 +83,14 @@ export function ConnectLinkedInModal({
 
   if (!isOpen) return null;
 
-  const handleApplyDemo = () => {
-    clearScheduledTimers();
-    setUrl(DEMO_LINKEDIN_URL);
-    setError(null);
-    setIsRetrieving(true);
-    setImportStep("fetching");
-    setImportProgress(28);
-    setCompletedSteps([]);
-    setRetrievalStatus("Step 1 of 3: Fetching profile data...");
-
-    scheduleTimer(() => {
-      setImportStep("syncing");
-      setImportProgress(62);
-      setCompletedSteps(["fetching"]);
-      setRetrievalStatus("Step 2 of 3: Syncing metrics & skills...");
-    }, 350);
-
-    scheduleTimer(() => {
-      setImportStep("validating");
-      setImportProgress(88);
-      setCompletedSteps(["fetching", "syncing"]);
-      setRetrievalStatus("Step 3 of 3: Validating experience & tenure...");
-    }, 700);
-
-    scheduleTimer(() => {
-      setProfileText(DEMO_LINKEDIN_PROFILE_TEXT);
-      setImportStep("complete");
-      setImportProgress(100);
-      setCompletedSteps(["fetching", "syncing", "validating"]);
-      setIsRetrieving(false);
-      setRetrievalStatus(
-        "Demo profile imported: All profile data, metrics, and experience validated."
-      );
-    }, 1100);
-  };
-
-  const handleRetrieveProfile = async () => {
-    const trimmed = url.trim();
-    if (!trimmed) {
-      setError(
-        "Please enter a LinkedIn profile URL or handle before retrieving data."
-      );
-      return;
-    }
-
-    const normalized = normalizeLinkedInUrl(trimmed);
-    if (!isValidLinkedInProfileUrl(normalized)) {
-      setError(
-        "Please provide a valid LinkedIn URL (e.g. linkedin.com/in/username)."
-      );
-      return;
-    }
-
-    clearScheduledTimers();
-    setIsRetrieving(true);
-    setError(null);
-    setImportStep("fetching");
-    setImportProgress(25);
-    setCompletedSteps([]);
-    setRetrievalStatus("Step 1 of 3: Fetching profile data...");
-
-    const t1 = scheduleTimer(() => {
-      setImportStep("syncing");
-      setImportProgress(60);
-      setCompletedSteps(["fetching"]);
-      setRetrievalStatus("Step 2 of 3: Syncing metrics & skill endorsements...");
-    }, 550);
-
-    const t2 = scheduleTimer(() => {
-      setImportStep("validating");
-      setImportProgress(85);
-      setCompletedSteps(["fetching", "syncing"]);
-      setRetrievalStatus(
-        "Step 3 of 3: Validating experience & timeline consistency..."
-      );
-    }, 1200);
-
-    try {
-      const response = await apiFetchWithTimeout("/api/linkedin/retrieve", {
-        method: "POST",
-        timeoutMs: 30_000,
-        headers: {
-          "Content-Type": "application/json",
-          ...(accessToken.trim()
-            ? { Authorization: `Bearer ${accessToken.trim()}` }
-            : {}),
-        },
-        body: JSON.stringify({
-          url: normalized,
-          accessToken: accessToken.trim() || undefined,
-          resumeContext: resumeContext || undefined,
-        }),
-      });
-
-      clearTimeout(t1);
-      clearTimeout(t2);
-      if (!isMountedRef.current) return;
-
-      if (!response.ok) {
-        const parsedError = await parseApiErrorResponse(
-          response,
-          "Failed to retrieve profile data from LinkedIn."
-        );
-        setImportStep("idle");
-        if (response.status === 401 || parsedError.isAuthError) {
-          if (parsedError.requiresAuth) {
-            setError(
-              `LinkedIn OAuth token is invalid or expired. Please check your token or continue with handle synchronization.${parsedError.requestId ? ` (Ref: ${parsedError.requestId.slice(0, 12)})` : ""}`
-            );
-          } else {
-            setError(parsedError.userMessage);
-          }
-          return;
-        }
-        throw new ApiRequestError(parsedError);
-      }
-
-      const data = await response.json();
-      if (!isMountedRef.current) return;
-
-      if (data.success && data.formattedData) {
-        setImportStep("complete");
-        setImportProgress(100);
-        setCompletedSteps(["fetching", "syncing", "validating"]);
-        setProfileText(data.formattedData);
-        setRetrievalStatus(
-          data.source === "oauth_authenticated"
-            ? "Profile verified & retrieved via LinkedIn OAuth API."
-            : "Profile data retrieved and synthesized for ATS alignment."
-        );
-      }
-    } catch (err: any) {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      if (!isMountedRef.current) return;
-      setImportStep("idle");
-      console.error("Profile retrieval error:", err);
-      setError(
-        extractApiErrorMessage(
-          err,
-          "Could not retrieve LinkedIn profile data. You can manually enter your headline below."
-        )
-      );
-    } finally {
-      if (isMountedRef.current) setIsRetrieving(false);
-    }
-  };
-
-  const handleVerifyTrustScore = async () => {
-    const trimmed = url.trim();
-    const normalized = trimmed ? normalizeLinkedInUrl(trimmed) : "";
-    if (normalized && !isValidLinkedInProfileUrl(normalized)) {
-      setError(
-        "Please provide a valid LinkedIn profile URL (e.g. linkedin.com/in/your-name)."
-      );
-      return;
-    }
-
-    setIsVerifyingTrust(true);
-    setError(null);
-    setRetrievalStatus("Performing verification against resume content...");
-
-    try {
-      const response = await apiFetchWithTimeout("/api/linkedin/verify-trust", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        timeoutMs: 15_000,
-        body: JSON.stringify({
-          linkedinUrl: normalized,
-          linkedinData: profileText.trim(),
-          resumeText: resumeContext,
-          resumeData: resumeData,
-        }),
-      });
-      if (!response.ok) {
-        const parsedError = await parseApiErrorResponse(
-          response,
-          "Failed to compute LinkedIn Trust Score."
-        );
-        throw new ApiRequestError(parsedError);
-      }
-      const data = await response.json();
-      if (!isMountedRef.current) return;
-
-      setCredibilityScore(data.credibilityScore);
-      setTrustReport(data);
-      if (!profileText.trim() && data.synchronizedProfileData) {
-        setProfileText(data.synchronizedProfileData);
-      }
-      if (!url.trim() && data.normalizedUrl) {
-        setUrl(data.normalizedUrl);
-      }
-      setRetrievalStatus(
-        `Verification complete: ${data.credibilityScore}% Credibility Score (${data.credibilityTier})`
-      );
-      if (onVerificationComplete && typeof data.credibilityScore === "number") {
-        onVerificationComplete(data.credibilityScore, data);
-      }
-    } catch (err: any) {
-      if (!isMountedRef.current) return;
-      console.error("Trust score verification error:", err);
-      setError(extractApiErrorMessage(err, "Could not verify LinkedIn Trust Score."));
-    } finally {
-      if (isMountedRef.current) setIsVerifyingTrust(false);
-    }
-  };
-
-  const handleSave = () => {
-    const trimmed = url.trim();
-    if (!trimmed) {
-      setError("Please enter a LinkedIn profile URL or handle.");
-      return;
-    }
-
-    const normalized = normalizeLinkedInUrl(trimmed);
-    if (!isValidLinkedInProfileUrl(normalized)) {
-      setError(
-        "Please provide a valid LinkedIn profile URL (e.g. linkedin.com/in/your-name)."
-      );
-      return;
-    }
-
-    setError(null);
-    onSave(normalized, profileText.trim(), credibilityScore ?? undefined);
-    setSuccessNotice(true);
-    scheduleTimer(() => {
-      onClose();
-      if (typeof credibilityScore === "number") {
-        try {
-          const hasSeen = localStorage.getItem(
-            "has_seen_trust_score_walkthrough"
-          );
-          if (!hasSeen) {
-            onOpenWalkthrough?.();
-          }
-        } catch {
-          // ignore
-        }
-      }
-    }, 350);
-  };
-
-  const handleTakeTour = () => {
-    if (!onOpenWalkthrough) return;
-    const normalized = normalizeLinkedInUrl(url.trim());
-    if (normalized && isValidLinkedInProfileUrl(normalized)) {
-      onSave(normalized, profileText.trim(), credibilityScore ?? undefined);
-    }
-    onClose();
-    setTimeout(() => {
-      onOpenWalkthrough();
-    }, 300);
-  };
-
-  const handleDisconnect = () => {
-    clearScheduledTimers();
-    setUrl("");
-    setProfileText("");
-    onDisconnect();
-    onClose();
-  };
-
   const isCurrentlyConnected = Boolean(linkedinUrl && linkedinUrl.trim());
-  const currentHandle = url ? extractLinkedInHandle(normalizeLinkedInUrl(url)) : "";
+  const normalizedInputUrl = flow.url ? normalizeLinkedInUrl(flow.url) : "";
+  const currentHandle =
+    normalizedInputUrl && isValidLinkedInProfileUrl(normalizedInputUrl)
+      ? extractLinkedInHandle(normalizedInputUrl)
+      : flow.url
+      ? extractLinkedInHandle(normalizedInputUrl)
+      : "";
   const safeConnectedHref = toSafeExternalHref(linkedinUrl);
 
   return (
@@ -458,29 +145,11 @@ export function ConnectLinkedInModal({
           </div>
         </div>
 
-        {/* Connection Status Banner */}
         {isCurrentlyConnected && (
-          <div className="mb-5 p-4 rounded-xl bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/50 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-zinc-950 dark:text-white flex items-center gap-1.5">
-                <UserCheck className="w-4 h-4 text-violet-700 dark:text-violet-400" />
-                Currently Connected
-              </p>
-              <p className="text-[11px] text-violet-700 dark:text-violet-300 font-mono truncate max-w-[240px] sm:max-w-xs mt-0.5">
-                {linkedinUrl}
-              </p>
-            </div>
-            {safeConnectedHref ? (
-              <a
-                href={safeConnectedHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white flex items-center gap-1 bg-white dark:bg-zinc-900 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 shrink-0"
-              >
-                View <ExternalLink className="w-3 h-3" />
-              </a>
-            ) : null}
-          </div>
+          <LinkedInConnectedBanner
+            linkedinUrl={linkedinUrl}
+            safeConnectedHref={safeConnectedHref}
+          />
         )}
 
         {/* Form Content */}
@@ -496,7 +165,7 @@ export function ConnectLinkedInModal({
               </label>
               <button
                 type="button"
-                onClick={handleApplyDemo}
+                onClick={flow.handleApplyDemo}
                 className="text-xs font-semibold text-violet-700 dark:text-violet-300 hover:underline cursor-pointer"
               >
                 Use Demo Profile
@@ -511,10 +180,10 @@ export function ConnectLinkedInModal({
                 <input
                   id="connect-linkedin-url-input"
                   type="text"
-                  value={url}
+                  value={flow.url}
                   onChange={(e) => {
-                    setUrl(e.target.value);
-                    setError(null);
+                    flow.setUrl(e.target.value);
+                    flow.setError(null);
                   }}
                   placeholder="https://www.linkedin.com/in/your-username"
                   className="w-full pl-9 pr-3 py-2.5 bg-zinc-50 dark:bg-[#09090b] border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs text-zinc-950 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-violet-600 transition-colors font-mono"
@@ -523,14 +192,14 @@ export function ConnectLinkedInModal({
 
               <button
                 type="button"
-                onClick={handleRetrieveProfile}
-                disabled={isRetrieving || !url.trim()}
+                onClick={flow.handleRetrieveProfile}
+                disabled={flow.isRetrieving || !flow.url.trim()}
                 className="px-3.5 py-2.5 bg-zinc-950 dark:bg-zinc-800 hover:bg-zinc-800 dark:hover:bg-zinc-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed shrink-0 cursor-pointer"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 ${isRetrieving ? "animate-spin" : ""}`}
+                  className={`w-3.5 h-3.5 ${flow.isRetrieving ? "animate-spin" : ""}`}
                 />
-                <span>{isRetrieving ? "Retrieving..." : "Retrieve Data"}</span>
+                <span>{flow.isRetrieving ? "Retrieving..." : "Retrieve Data"}</span>
               </button>
             </div>
 
@@ -546,11 +215,11 @@ export function ConnectLinkedInModal({
             )}
           </div>
 
-          {(isRetrieving || importStep !== "idle") && (
+          {(flow.isRetrieving || flow.importStep !== "idle") && (
             <LinkedInImportProgressCard
-              importStep={importStep}
-              importProgress={importProgress}
-              completedSteps={completedSteps}
+              importStep={flow.importStep}
+              importProgress={flow.importProgress}
+              completedSteps={flow.completedSteps}
             />
           )}
 
@@ -558,22 +227,22 @@ export function ConnectLinkedInModal({
           <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl bg-zinc-50 dark:bg-[#09090b] p-3">
             <button
               type="button"
-              aria-expanded={showAuthOptions}
-              onClick={() => setShowAuthOptions(!showAuthOptions)}
+              aria-expanded={flow.showAuthOptions}
+              onClick={() => flow.setShowAuthOptions(!flow.showAuthOptions)}
               className="w-full flex items-center justify-between text-left text-xs text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition-colors font-semibold cursor-pointer"
             >
               <span className="flex items-center gap-1.5">
                 <Key className="w-3.5 h-3.5 text-violet-700 dark:text-violet-400" />
                 Advanced: Official LinkedIn OAuth Token (Optional)
               </span>
-              {showAuthOptions ? (
+              {flow.showAuthOptions ? (
                 <ChevronUp className="w-4 h-4" />
               ) : (
                 <ChevronDown className="w-4 h-4" />
               )}
             </button>
 
-            {showAuthOptions && (
+            {flow.showAuthOptions && (
               <div className="mt-3 pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
                 <label
                   htmlFor="connect-linkedin-oauth-token"
@@ -584,8 +253,8 @@ export function ConnectLinkedInModal({
                 <input
                   id="connect-linkedin-oauth-token"
                   type="password"
-                  value={accessToken}
-                  onChange={(e) => setAccessToken(e.target.value)}
+                  value={flow.accessToken}
+                  onChange={(e) => flow.setAccessToken(e.target.value)}
                   placeholder="AQV..."
                   className="w-full p-2.5 bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-700 rounded-lg text-xs text-zinc-950 dark:text-white placeholder:text-zinc-400 font-mono focus:outline-none focus:border-violet-600"
                 />
@@ -609,8 +278,8 @@ export function ConnectLinkedInModal({
             </div>
             <textarea
               id="connect-linkedin-profile-data"
-              value={profileText}
-              onChange={(e) => setProfileText(e.target.value)}
+              value={flow.profileText}
+              onChange={(e) => flow.setProfileText(e.target.value)}
               placeholder="Click 'Retrieve Data' above or paste your LinkedIn headline, about section, or top skills..."
               rows={4}
               className="w-full p-3 bg-zinc-50 dark:bg-[#09090b] border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-violet-600 transition-colors resize-none leading-relaxed font-mono"
@@ -618,36 +287,36 @@ export function ConnectLinkedInModal({
           </div>
 
           <LinkedInTrustScorePanel
-            credibilityScore={credibilityScore}
-            trustReport={trustReport}
-            isVerifyingTrust={isVerifyingTrust}
-            onVerifyTrustScore={handleVerifyTrustScore}
-            onTakeTour={onOpenWalkthrough ? handleTakeTour : undefined}
+            credibilityScore={flow.credibilityScore}
+            trustReport={flow.trustReport}
+            isVerifyingTrust={flow.isVerifyingTrust}
+            onVerifyTrustScore={flow.handleVerifyTrustScore}
+            onTakeTour={onOpenWalkthrough ? flow.handleTakeTour : undefined}
           />
 
-          {retrievalStatus && !error && (
+          {flow.retrievalStatus && !flow.error && (
             <div
               role="status"
               aria-live="polite"
               className="p-3 bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/50 rounded-xl flex items-center gap-2 text-violet-800 dark:text-violet-300 text-xs"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{retrievalStatus}</span>
+              <span>{flow.retrievalStatus}</span>
             </div>
           )}
 
-          {error && (
+          {flow.error && (
             <div
               role="alert"
               aria-live="assertive"
               className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/50 rounded-xl flex items-center gap-2 text-rose-700 dark:text-rose-400 text-xs"
             >
               <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
+              <span>{flow.error}</span>
             </div>
           )}
 
-          {successNotice && (
+          {flow.successNotice && (
             <div
               role="status"
               aria-live="polite"
@@ -658,44 +327,12 @@ export function ConnectLinkedInModal({
             </div>
           )}
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-3 pt-4 border-t border-zinc-200 dark:border-zinc-800">
-            {isCurrentlyConnected ? (
-              <>
-                <button
-                  type="button"
-                  onClick={handleDisconnect}
-                  className="px-4 py-2.5 rounded-xl border border-rose-200 dark:border-rose-800/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-700 dark:text-rose-400 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Unlink className="w-4 h-4" /> Disconnect
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSave}
-                  className="flex-1 py-2.5 px-6 rounded-xl bg-gradient-to-r from-violet-700 to-purple-700 hover:from-violet-600 hover:to-purple-600 text-white font-bold text-xs tracking-wide transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" /> Update LinkedIn
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-5 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSave}
-                  className="flex-1 py-2.5 px-6 rounded-xl bg-gradient-to-r from-violet-700 to-purple-700 hover:from-violet-600 hover:to-purple-600 text-white font-bold text-xs tracking-wide transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <ShieldCheck className="w-4 h-4" /> Connect & Save
-                </button>
-              </>
-            )}
-          </div>
+          <LinkedInModalActionFooter
+            isCurrentlyConnected={isCurrentlyConnected}
+            onDisconnect={flow.handleDisconnect}
+            onClose={onClose}
+            onSave={flow.handleSave}
+          />
         </div>
       </div>
     </div>

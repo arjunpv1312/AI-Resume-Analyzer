@@ -1,10 +1,103 @@
 import React from "react";
-import { CheckCircle2, Compass, RefreshCw, Share2, ShieldCheck } from "lucide-react";
+import {
+  CheckCircle2,
+  Compass,
+  ExternalLink,
+  RefreshCw,
+  Share2,
+  ShieldCheck,
+  Unlink,
+  UserCheck,
+} from "lucide-react";
 import {
   clampPct,
   GRANULAR_STEPS,
   type GranularStepKey,
 } from "../utils/linkedinConnectHelpers";
+
+interface LinkedInConnectedBannerProps {
+  linkedinUrl: string;
+  safeConnectedHref: string | null;
+}
+
+export const LinkedInConnectedBanner: React.FC<LinkedInConnectedBannerProps> = ({
+  linkedinUrl,
+  safeConnectedHref,
+}) => (
+  <div className="mb-5 p-4 rounded-xl bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/50 flex items-center justify-between gap-3">
+    <div className="min-w-0">
+      <p className="text-xs font-bold text-zinc-950 dark:text-white flex items-center gap-1.5">
+        <UserCheck className="w-4 h-4 text-violet-700 dark:text-violet-400" />
+        Currently Connected
+      </p>
+      <p className="text-[11px] text-violet-700 dark:text-violet-300 font-mono truncate max-w-[240px] sm:max-w-xs mt-0.5">
+        {linkedinUrl}
+      </p>
+    </div>
+    {safeConnectedHref ? (
+      <a
+        href={safeConnectedHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white flex items-center gap-1 bg-white dark:bg-zinc-900 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 shrink-0"
+      >
+        View <ExternalLink className="w-3 h-3" />
+      </a>
+    ) : null}
+  </div>
+);
+
+interface LinkedInModalActionFooterProps {
+  isCurrentlyConnected: boolean;
+  onDisconnect: () => void;
+  onClose: () => void;
+  onSave: () => void;
+}
+
+export const LinkedInModalActionFooter: React.FC<LinkedInModalActionFooterProps> = ({
+  isCurrentlyConnected,
+  onDisconnect,
+  onClose,
+  onSave,
+}) => (
+  <div className="flex items-center gap-3 pt-4 border-t border-zinc-200 dark:border-zinc-800">
+    {isCurrentlyConnected ? (
+      <>
+        <button
+          type="button"
+          onClick={onDisconnect}
+          className="px-4 py-2.5 rounded-xl border border-rose-200 dark:border-rose-800/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-700 dark:text-rose-400 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
+        >
+          <Unlink className="w-4 h-4" /> Disconnect
+        </button>
+        <button
+          type="button"
+          onClick={onSave}
+          className="flex-1 py-2.5 px-6 rounded-xl bg-gradient-to-r from-violet-700 to-purple-700 hover:from-violet-600 hover:to-purple-600 text-white font-bold text-xs tracking-wide transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <CheckCircle2 className="w-4 h-4" /> Update LinkedIn
+        </button>
+      </>
+    ) : (
+      <>
+        <button
+          type="button"
+          onClick={onClose}
+          className="px-5 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 text-xs font-semibold transition-colors cursor-pointer"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={onSave}
+          className="flex-1 py-2.5 px-6 rounded-xl bg-gradient-to-r from-violet-700 to-purple-700 hover:from-violet-600 hover:to-purple-600 text-white font-bold text-xs tracking-wide transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <ShieldCheck className="w-4 h-4" /> Connect & Save
+        </button>
+      </>
+    )}
+  </div>
+);
 
 interface LinkedInImportProgressCardProps {
   importStep: GranularStepKey | "complete" | "idle";
