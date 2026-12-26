@@ -1919,6 +1919,10 @@ async function runSuite() {
     assert.ok(appSrc.includes("<WorkspaceOverlayHost"), "Missing WorkspaceOverlayHost mount in src/App.tsx");
     assert.ok(appSrc.includes("useWorkspacePersistence("), "Missing useWorkspacePersistence hook in src/App.tsx");
     assert.ok(appSrc.includes("useExternalVerification("), "Missing useExternalVerification hook in src/App.tsx");
+    assert.ok(appSrc.includes("useWorkspaceOverlays("), "Missing useWorkspaceOverlays hook in src/App.tsx");
+    const overlaysHookSrc = fs.readFileSync(path.join(repoRoot, "src/hooks/useWorkspaceOverlays.ts"), "utf-8");
+    assert.ok(overlaysHookSrc.includes("export function computeSafeKeywordAnchor("), "Missing computeSafeKeywordAnchor export in useWorkspaceOverlays.ts");
+    assert.ok(overlaysHookSrc.includes("clearTimeout("), "Missing timer cleanup in useWorkspaceOverlays.ts");
     assert.ok(headerSrc.includes('aria-label="Draft name"'), "Missing accessible draft name input label in WorkspaceDashboardHeader.tsx");
     assert.ok(headerSrc.includes('aria-label="New Analysis"'), "Missing accessible New Analysis button label in WorkspaceDashboardHeader.tsx");
     assert.ok(headerSrc.includes("aria-pressed={isExecutiveMode}"), "Missing aria-pressed on Executive Brief toggle in WorkspaceDashboardHeader.tsx");

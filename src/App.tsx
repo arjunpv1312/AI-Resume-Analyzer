@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect, lazy, Suspense } from "react";
+import React, { useState, useCallback, useRef, lazy, Suspense } from "react";
 import { useDropzone } from "react-dropzone";
 import { BrainCircuit } from "lucide-react";
 import { useSessionHistory } from "./hooks/useSessionHistory";
@@ -7,6 +7,12 @@ import { useResumeAnalysis } from "./hooks/useResumeAnalysis";
 import { useBatchPatchWorkflow } from "./hooks/useBatchPatchWorkflow";
 import { useWorkspacePersistence } from "./hooks/useWorkspacePersistence";
 import { useExternalVerification } from "./hooks/useExternalVerification";
+import {
+  useWorkspaceOverlays,
+  createInitialCopilotMessages,
+  computeSafeKeywordAnchor,
+  LINKEDIN_SHARE_COPY,
+} from "./hooks/useWorkspaceOverlays";
 import type { AtsResumeData } from "./utils/docxExport";
 import { StudioHeaderNav } from "./components/StudioHeaderNav";
 import { PurgeAndGuideModals } from "./components/PurgeAndGuideModals";
@@ -34,21 +40,6 @@ const DeltaComparisonOverlay = lazy(() =>
   }))
 );
 
-const createInitialCopilotMessages = (): AtsChatMessage[] => [
-  {
-    id: "copilot_init",
-    role: "model",
-    text: "I scanned your resume against the target role. Ask what is missing for a crisp breakdown, or click any quick gap check to get one-click resume fixes.",
-    timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-    persona: "scanner",
-    modelUsed: "gemini-4-hydrogen",
-    followUpPrompts: [
-      "Find what is missing for this job",
-      "Fix my weakest bullets",
-    ],
-  },
-];
-
 export default function App() {
   const printRef = useRef<HTMLDivElement>(null);
   const fullReportPrintRef = useRef<HTMLDivElement>(null);
@@ -63,24 +54,9 @@ export default function App() {
   const [portfolioUrl, setPortfolioUrl] = useState("");
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isSessionPurged, setIsSessionPurged] = useState(false);
   const [activeStudioTab, setActiveStudioTab] = useState<StudioTabId>("scorecard");
   const [skillSearchQuery, setSkillSearchQuery] = useState("");
   const [skillStatusFilter, setSkillStatusFilter] = useState<"all" | "matched" | "missing">("all");
-  const [isTraceDrawerOpen, setIsTraceDrawerOpen] = useState(false);
-  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isGuideOpen, setIsGuideOpen] = useState(false);
-  const [isConnectLinkedInModalOpen, setIsConnectLinkedInModalOpen] = useState(false);
-  const [isLinkedInModalOpen, setIsLinkedInModalOpen] = useState(false);
-  const [isPurgePromptOpen, setIsPurgePromptOpen] = useState(false);
-  const [isResumeBuilderOpen, setIsResumeBuilderOpen] = useState(false);
-  const [isCopilotDrawerOpen, setIsCopilotDrawerOpen] = useState(false);
-  const [isComparisonModalOpen, setIsComparisonModalOpen] = useState(false);
-  const [isPdfPreviewOpen, setIsPdfPreviewOpen] = useState(false);
-  const [isLinkedInVerificationModalOpen, setIsLinkedInVerificationModalOpen] = useState(false);
-  const [isShareTrustScoreOpen, setIsShareTrustScoreOpen] = useState(false);
-  const [isTrustScoreWalkthroughOpen, setIsTrustScoreWalkthroughOpen] = useState(false);
   const [linkedInTrustScore, setLinkedInTrustScore] = useState<number | null>(null);
   const [linkedInTrustReport, setLinkedInTrustReport] = useState<any | null>(null);
   const [skillVisualizationMode, setSkillVisualizationMode] = useState<"network" | "cloud">("cloud");
@@ -106,22 +82,43 @@ export default function App() {
     prompt: string;
   } | null>(null);
   const [isExecutiveMode, setIsExecutiveMode] = useState(false);
-  const [copiedText, setCopiedText] = useState(false);
 
-  const isMountedRef = useRef(true);
-  const purgeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-      if (purgeTimeoutRef.current) clearTimeout(purgeTimeoutRef.current);
-      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
-      if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
-    };
-  }, []);
+  const {
+    isTraceDrawerOpen,
+    setIsTraceDrawerOpen,
+    isExportMenuOpen,
+    setIsExportMenuOpen,
+    isHistoryOpen,
+    setIsHistoryOpen,
+    isGuideOpen,
+    setIsGuideOpen,
+    isConnectLinkedInModalOpen,
+    setIsConnectLinkedInModalOpen,
+    isLinkedInModalOpen,
+    setIsLinkedInModalOpen,
+    isPurgePromptOpen,
+    setIsPurgePromptOpen,
+    isResumeBuilderOpen,
+    setIsResumeBuilderOpen,
+    isCopilotDrawerOpen,
+    setIsCopilotDrawerOpen,
+    isComparisonModalOpen,
+    setIsComparisonModalOpen,
+    isPdfPreviewOpen,
+    setIsPdfPreviewOpen,
+    isLinkedInVerificationModalOpen,
+    setIsLinkedInVerificationModalOpen,
+    isShareTrustScoreOpen,
+    setIsShareTrustScoreOpen,
+    isTrustScoreWalkthroughOpen,
+    setIsTrustScoreWalkthroughOpen,
+    isSessionPurged,
+    copiedText,
+    copyToClipboard,
+    triggerPurgeBanner,
+    scheduleScrollToSection,
+    closeAllWorkspaceOverlays,
+  } = useWorkspaceOverlays();
 
   const {
     currentTheme,
@@ -277,27 +274,15 @@ export default function App() {
   const handleMissingKeywordClick = (keyword: string, e: React.MouseEvent<HTMLElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     setSelectedMissingKeyword(keyword);
-    setKeywordHelperAnchor({
-      top: rect.bottom + window.scrollY + 8,
-      left: Math.min(window.innerWidth - 380, Math.max(16, rect.left + window.scrollX - 40)),
-    });
+    setKeywordHelperAnchor(
+      computeSafeKeywordAnchor(rect, window.innerWidth, window.scrollX, window.scrollY)
+    );
   };
 
   const handleApplyPatchFromDrawer = (patch: AtsResumePatch, messageId: string) => {
     setPendingPatchToApply({ patch, messageId });
     setIsCopilotDrawerOpen(false);
     setIsResumeBuilderOpen(true);
-  };
-
-  const linkedinCopy = `🚀 Just analyzed my resume with Resume Studio! Clear ATS scoring, skill gap analysis, and actionable bullet fixes. #CareerDevelopment #ResumeTips`;
-
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text).catch(() => {});
-    setCopiedText(true);
-    if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
-    copyTimeoutRef.current = setTimeout(() => {
-      if (isMountedRef.current) setCopiedText(false);
-    }, 2000);
   };
 
   const purgeSession = () => {
@@ -334,25 +319,8 @@ export default function App() {
     setSkillStatusFilter("all");
     setActiveStudioTab("scorecard");
 
-    setIsCopilotDrawerOpen(false);
-    setIsHistoryOpen(false);
-    setIsComparisonModalOpen(false);
-    setIsPdfPreviewOpen(false);
-    setIsResumeBuilderOpen(false);
-    setIsLinkedInModalOpen(false);
-    setIsConnectLinkedInModalOpen(false);
-    setIsLinkedInVerificationModalOpen(false);
-    setIsShareTrustScoreOpen(false);
-    setIsTrustScoreWalkthroughOpen(false);
-    setIsExportMenuOpen(false);
-    setIsTraceDrawerOpen(false);
-    setIsSessionPurged(true);
-    setIsPurgePromptOpen(false);
-
-    if (purgeTimeoutRef.current) clearTimeout(purgeTimeoutRef.current);
-    purgeTimeoutRef.current = setTimeout(() => {
-      if (isMountedRef.current) setIsSessionPurged(false);
-    }, 3000);
+    closeAllWorkspaceOverlays();
+    triggerPurgeBanner();
   };
 
   const onDrop = useCallback((acceptedFiles: File[], fileRejections: any[]) => {
@@ -412,7 +380,7 @@ export default function App() {
           onCloseGuide={() => setIsGuideOpen(false)}
           isLinkedInModalOpen={isLinkedInModalOpen}
           onCloseLinkedInModal={() => setIsLinkedInModalOpen(false)}
-          linkedinCopy={linkedinCopy}
+          linkedinCopy={LINKEDIN_SHARE_COPY}
           copiedText={copiedText}
           onCopyLinkedInPost={copyToClipboard}
           isPurgePromptOpen={isPurgePromptOpen}
@@ -496,11 +464,7 @@ export default function App() {
               isExportMenuOpen={isExportMenuOpen}
               onSelectScorecardSection={(sectionId, block) => {
                 setActiveStudioTab("scorecard");
-                if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
-                scrollTimeoutRef.current = setTimeout(() => {
-                  const el = document.getElementById(sectionId);
-                  if (el) el.scrollIntoView({ behavior: "smooth", block });
-                }, 50);
+                scheduleScrollToSection(sectionId, block);
               }}
               onOpenConnectLinkedInModal={() => setIsConnectLinkedInModalOpen(true)}
               onSwitchActiveVersion={switchActiveVersion}
