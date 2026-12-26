@@ -5,6 +5,7 @@ import express from "express";
 import http from "node:http";
 import {
   runAtsSimulation,
+  buildCalibratedAnalysisResult,
   generateDeepDeterministicAnalysis,
   getModelCalibration,
   resolveModelCalibration,
@@ -388,6 +389,44 @@ async function runSuite() {
       const val = analysis[k];
       assert.ok(Number.isFinite(val) && val >= 0 && val <= 100, `${k} invalid: ${val}`);
     }
+
+    const unsafeLinkedInAnalysis = generateDeepDeterministicAnalysis(
+      "SUMMARY\nEXPERIENCE\n• Engineered AWS APIs reducing latency by 42%.",
+      "AWS TypeScript",
+      1,
+      sim,
+      "javascript:alert(1)"
+    );
+    const linkedInSource = (unsafeLinkedInAnalysis.groundingSources || []).find(
+      (s: any) => s?.id === "src_linkedin"
+    );
+    assert.equal(linkedInSource?.url, undefined);
+
+    const fuzzedCalibrated = buildCalibratedAnalysisResult(
+      "SUMMARY\nEXPERIENCE\n• Engineered AWS APIs reducing latency by 42%.",
+      "AWS TypeScript",
+      {
+        ...sim,
+        totalBulletsCount: 1,
+        quantifiedBulletsCount: 99,
+      },
+      "",
+      "",
+      undefined,
+      {
+        strictness: "balanced",
+        weights: {
+          impactMetrics: Number.NaN,
+          semanticSkills: -50,
+          atsStructure: Number.POSITIVE_INFINITY,
+          careerTrajectory: Number.NaN,
+        },
+        customFeedback: "",
+        epochCount: 1,
+      }
+    );
+    assert.ok(Number.isFinite(fuzzedCalibrated.overallScore) && fuzzedCalibrated.overallScore >= 0 && fuzzedCalibrated.overallScore <= 100);
+    assert.equal(fuzzedCalibrated.modelMetadata.quantifiedBulletsCount, 1);
   });
 
   // =========================================================================
