@@ -1666,6 +1666,11 @@ async function runSuite() {
     assert.ok(coachPromptsSrc.includes("export function selectAtsChatModelAndThinking("), "Missing selectAtsChatModelAndThinking helper in coachPrompts.ts");
     assert.ok(coachPromptsSrc.includes("export const ATS_CHAT_RESPONSE_SCHEMA"), "Missing ATS_CHAT_RESPONSE_SCHEMA in coachPrompts.ts");
     assert.ok(coachPromptsSrc.includes("SECURITY_BOUNDARY_DIRECTIVE"), "Missing SECURITY_BOUNDARY_DIRECTIVE in coachPrompts.ts");
+    const coachNormSrc = fs.readFileSync(path.join(repoRoot, "server/coachNormalizers.ts"), "utf-8");
+    const coachChatNormSrc = fs.readFileSync(path.join(repoRoot, "server/coachChatAndYoYNormalizers.ts"), "utf-8");
+    assert.ok(coachNormSrc.includes('from "./coachChatAndYoYNormalizers"'), "Missing coachChatAndYoYNormalizers re-export in coachNormalizers.ts");
+    assert.ok(coachChatNormSrc.includes("export function normalizeAtsChatAiResponse("), "Missing normalizeAtsChatAiResponse export in coachChatAndYoYNormalizers.ts");
+    assert.ok(coachChatNormSrc.includes("Array.isArray(rawItems)"), "Missing non-array guard in normalizeYoYGrowthItems");
 
     assert.equal(clampAiScore(9999, 70), 100);
     assert.equal(clampAiScore(-50, 70), 0);
