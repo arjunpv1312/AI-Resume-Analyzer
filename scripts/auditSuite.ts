@@ -13,6 +13,11 @@ import {
 } from "../server/atsEngine";
 import { createTokenBucketMiddleware } from "../server/tokenBucket";
 import {
+  clampPageCount,
+  sanitizeResumeFileName,
+  computeBlendedAtsScore,
+} from "../server/routes/analysisRouteHelpers";
+import {
   isPublicRoutableIp,
   parseSafePublicProfileUrl,
   verifyPublicUrlWithDns,
@@ -1276,6 +1281,21 @@ async function runSuite() {
     });
     assert.equal(genRes.status, 200);
     assert.ok(Number.isFinite(genRes.json?.overallScore) && genRes.json.overallScore <= 100);
+
+    // Helper invariants: control-byte filename hygiene, page bounds, and finite blended ATS score
+    assert.equal(sanitizeResumeFileName("bad\x00\x1Fname.pdf"), "badname.pdf");
+    assert.equal(sanitizeResumeFileName("   "), "Candidate_Resume.pdf");
+    assert.equal(clampPageCount(Number.NaN), 1);
+    assert.equal(clampPageCount(999), 25);
+    assert.equal(clampPageCount(-3), 1);
+    assert.equal(
+      computeBlendedAtsScore({ rulesScore: Number.NaN, formattingScore: 80, bulletPointQualityScore: 70 }),
+      45
+    );
+    assert.equal(
+      computeBlendedAtsScore({ rulesScore: 120, formattingScore: 120, bulletPointQualityScore: 120 }),
+      99
+    );
 
     // /api/ats-chat rejects non-string message -> 400
     const badChatRes = await httpJson("/api/ats-chat", {
