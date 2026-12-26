@@ -35,6 +35,13 @@ import {
   buildCalibratedAnalysisResult,
   generateDeepDeterministicAnalysis,
 } from "./atsDiagnostics";
+import {
+  resolveStrictnessMultiplier,
+  clampSimulationPageCount,
+  analyzeBulletsAndImpact,
+  mapScoreReasonsForSchema,
+  buildSimulationTrace,
+} from "./atsBulletAnalyzer";
 
 export {
   type ModelCalibrationConfig,
@@ -66,12 +73,7 @@ export function runAtsSimulation(
   const flags: string[] = [];
   const scoreReasons: ScoreReasonItem[] = [];
 
-  const strictnessMultiplier =
-    calibration?.strictness === "ruthless" || (calibration?.strictness as string) === "faang_strict"
-      ? 1.25
-      : calibration?.strictness === "executive" || (calibration?.strictness as string) === "executive_leadership"
-      ? 1.15
-      : 1.0;
+  const strictnessMultiplier = resolveStrictnessMultiplier(calibration);
 
   // 0. Scanned / OCR Check
   if (isScannedPdf || ocrUsed) {
@@ -356,62 +358,16 @@ export function runAtsSimulation(
   }
 
   // 5. Bullet Point Impact, Action Verbs & Quantified Metrics Analysis (XYZ Formula)
-  const lines = resumeText.split("\n").map((l) => l.trim()).filter(Boolean);
-  const bulletLines = lines.filter(
-    (l) => /^[•○▪\-*●]\s*/.test(l) || (l.length > 45 && STRONG_ACTION_VERBS.some((v) => l.toLowerCase().startsWith(v)))
-  );
-
-  const metricRegex = /\b(?:\d+(?:\.\d+)?%|\$\d+(?:[.,]\d+)*(?:\s*[kmbKMB]|(?:\s*million|\s*billion|\s*annually))?|\d+(?:\.\d+)?x|\d+\+\s*(?:years|engineers|developers|users|clients|deployments|transactions|microservices)|p99|p95|\d+\s*ms)\b/gi;
-  const extractedMetrics = Array.from(new Set(resumeText.match(metricRegex) || [])).slice(0, 12);
-
-  const strongVerbsFound: string[] = [];
-  const weakPhrasesFound: string[] = [];
-  let quantifiedBulletsCount = 0;
-  let strongVerbBulletsCount = 0;
-
-  const effectiveBullets = bulletLines.length > 0 ? bulletLines : lines.filter((l) => l.length > 50);
-
-  effectiveBullets.forEach((bl) => {
-    const cleanBl = bl.replace(/^[•○▪\-*●]\s*/, "").trim();
-    const lowerBl = cleanBl.toLowerCase();
-
-    const matchedVerb = STRONG_ACTION_VERBS.find(
-      (v) => lowerBl.startsWith(v) || new RegExp(`\\b${v}\\b`, "i").test(lowerBl.slice(0, 35))
-    );
-    if (matchedVerb) {
-      strongVerbBulletsCount++;
-      const capVerb = matchedVerb.charAt(0).toUpperCase() + matchedVerb.slice(1);
-      if (!strongVerbsFound.includes(capVerb)) strongVerbsFound.push(capVerb);
-    }
-
-    WEAK_PASSIVE_PHRASES.forEach((wp) => {
-      if (lowerBl.includes(wp) && !weakPhrasesFound.includes(wp)) {
-        weakPhrasesFound.push(wp);
-      }
-    });
-
-    if (
-      /\d+%/.test(cleanBl) ||
-      /\$\d+/.test(cleanBl) ||
-      /\b\d+(?:\.\d+)?x\b/i.test(cleanBl) ||
-      /\b\d{1,3}(?:,\d{3})+\+?\b/.test(cleanBl) ||
-      /\b\d+\+?\s*(?:ms|seconds|hours|days|weeks|months|engineers|developers|users|deployments|M|K)\b/i.test(cleanBl)
-    ) {
-      quantifiedBulletsCount++;
-    }
-  });
-
-  const totalBulletsCount = Math.max(1, effectiveBullets.length);
-  const verbRatio = strongVerbBulletsCount / totalBulletsCount;
-  const metricRatio = quantifiedBulletsCount / totalBulletsCount;
-
-  const bulletPointQualityScore = Math.min(
-    98,
-    Math.max(
-      32,
-      Math.round(verbRatio * 48 + metricRatio * 52 + (extractedMetrics.length >= 4 ? 8 : 0) - weakPhrasesFound.length * 6)
-    )
-  );
+  const {
+    extractedMetrics,
+    strongVerbsFound,
+    weakPhrasesFound,
+    quantifiedBulletsCount,
+    totalBulletsCount,
+    verbRatio,
+    bulletPointQualityScore,
+    bulletAnalyses,
+  } = analyzeBulletsAndImpact(resumeText);
 
   if (bulletPointQualityScore >= 75) {
     rulesScore += 6;
@@ -524,81 +480,8 @@ export function runAtsSimulation(
     });
   }
 
-  // Build bullet-by-bullet diagnostics for the UI
-  const bulletAnalyses = effectiveBullets.slice(0, 10).map((bl) => {
-    const cleanBl = bl.replace(/^[•○▪\-*●]\s*/, "").trim();
-    const lowerBl = cleanBl.toLowerCase();
-    const hasActionVerb = STRONG_ACTION_VERBS.some(
-      (v) => lowerBl.startsWith(v) || new RegExp(`\\b${v}\\b`, "i").test(lowerBl.slice(0, 35))
-    );
-    const hasMetric =
-      /\d+%/.test(cleanBl) ||
-      /\$\d+/.test(cleanBl) ||
-      /\b\d+(?:\.\d+)?x\b/i.test(cleanBl) ||
-      /\b\d{1,3}(?:,\d{3})+\+?\b/.test(cleanBl) ||
-      /\b\d+\+?\s*(?:ms|seconds|hours|days|weeks|months|engineers|developers|users|deployments|M|K)\b/i.test(cleanBl);
-    const hasWeakPhrase = WEAK_PASSIVE_PHRASES.some((wp) => lowerBl.includes(wp));
-
-    let score = 42;
-    if (hasActionVerb) score += 26;
-    if (hasMetric) score += 30;
-    if (hasWeakPhrase) score -= 18;
-    score = Math.min(98, Math.max(25, score));
-
-    const issueReason =
-      hasActionVerb && hasMetric && !hasWeakPhrase
-        ? "Strong XYZ bullet: Combines an authoritative action verb with a concrete, verifiable metric."
-        : !hasActionVerb && !hasMetric
-        ? "Missing both a strong leading action verb and a quantifiable outcome metric (%, $, latency, or scale)."
-        : !hasMetric
-        ? "Good action verb, but lacks a measurable outcome (e.g., % latency reduction, $ saved, or user scale)."
-        : "Contains a metric, but starts with weak or passive phrasing instead of a high-agency executive verb.";
-
-    const stripped = cleanBl
-      .replace(/^(responsible for|worked on|helped with|assisted in|duties included|tasked with)\s+/i, "")
-      .replace(/\.$/, "");
-    const lowerCore = stripped.charAt(0).toLowerCase() + stripped.slice(1);
-    const suggestedRewrite =
-      hasActionVerb && hasMetric
-        ? cleanBl
-        : `Spearheaded ${lowerCore}, delivering [Insert Verified Metric: e.g., +X% throughput or -Yms latency] across [Scope/System].`;
-
-    return {
-      original: cleanBl,
-      hasActionVerb,
-      hasMetric,
-      hasWeakPhrase,
-      score,
-      issueReason,
-      suggestedRewrite,
-    };
-  });
-
   // Map scoreReasons so both server and frontend ScoreReasonItem schemas are 100% populated
-  const mappedScoreReasons = scoreReasons.map((sr) => ({
-    ...sr,
-    category:
-      sr.dimension === "Impact & Metrics"
-        ? "Impact & XYZ Quantification"
-        : sr.dimension === "Skills & Keywords"
-        ? "Technical & Domain Keywords"
-        : sr.dimension === "Career Trajectory"
-        ? "Career Trajectory & Scope"
-        : "ATS Structure & Parsing",
-    factor: sr.title,
-    impactDelta: sr.impactValue,
-    scoreEarned: Math.max(35, Math.min(98, 78 + sr.impactValue)),
-    maxScore: 100,
-    status:
-      sr.status === "positive"
-        ? "strong"
-        : sr.status === "warning"
-        ? "moderate"
-        : "critical",
-    evidenceFromResume: sr.evidence,
-    detailedReason: sr.reason,
-    howToFix: sr.actionableFix,
-  }));
+  const mappedScoreReasons = mapScoreReasonsForSchema(scoreReasons);
 
   const finalRulesScore = Math.max(25, Math.min(98, Math.round(rulesScore)));
   const finalFormattingScore = Math.max(30, Math.min(98, Math.round(formattingScore)));
@@ -616,28 +499,17 @@ export function runAtsSimulation(
     Math.max(52, Math.round(bulletPointQualityScore * 0.6 + keywordAlignmentScore * 0.4))
   );
 
-  const engineTrace = [
-    {
-      id: "trace-tokenize",
-      stage: "Inverted N-Gram Token Indexing",
-      algorithm: "Single-Pass Tokenizer (1/2/3-grams + Alias Hints)",
-      complexity: `O(N) over ${resumeIndex.tokenCount} tokens`,
-      durationMs: tIndexMs,
-      status: "passed",
-      detail: `Extracted ${resumeExtracted.canonicalSkills.length} canonical skills and ${topResumeKeywords.length} priority terms.`,
-      timestamp: new Date().toISOString(),
-    },
-    {
-      id: "trace-bm25",
-      stage: "Okapi BM25 Semantic Saturation",
-      algorithm: "BM25 (k1=1.2, b=0.75)",
-      complexity: `O(|Q|) across ${jobKeywordsFound.length + jobKeywordsMissing.length || topResumeKeywords.length} competency vectors`,
-      durationMs: tBm25Ms,
-      status: bm25Score >= 70 ? "passed" : "warn",
-      detail: `BM25 Alignment Score: ${bm25Score}% · Matched: ${jobKeywordsFound.length} · Gaps: ${jobKeywordsMissing.length}`,
-      timestamp: new Date().toISOString(),
-    },
-  ];
+  const engineTrace = buildSimulationTrace({
+    tokenCount: resumeIndex.tokenCount,
+    tIndexMs,
+    canonicalSkillCount: resumeExtracted.canonicalSkills.length,
+    topKeywordCount: topResumeKeywords.length,
+    bm25VectorCount: jobKeywordsFound.length + jobKeywordsMissing.length || topResumeKeywords.length,
+    tBm25Ms,
+    bm25Score,
+    foundCount: jobKeywordsFound.length,
+    missingCount: jobKeywordsMissing.length,
+  });
 
   return {
     rulesScore: finalRulesScore,
@@ -648,7 +520,7 @@ export function runAtsSimulation(
     hasPhone,
     hasLinkedIn,
     hasLinkedInHeader: hasLinkedIn,
-    pageCount: Number.isFinite(pages) ? Math.min(50, Math.max(1, Math.round(pages))) : 1,
+    pageCount: clampSimulationPageCount(pages),
     topResumeKeywords,
     jobKeywordsFound,
     jobKeywordsMissing,

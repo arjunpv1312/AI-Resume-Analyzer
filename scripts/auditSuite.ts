@@ -18,6 +18,11 @@ import {
   computeBlendedAtsScore,
 } from "../server/routes/analysisRouteHelpers";
 import {
+  analyzeBulletsAndImpact,
+  clampSimulationPageCount,
+  resolveStrictnessMultiplier,
+} from "../server/atsBulletAnalyzer";
+import {
   isPublicRoutableIp,
   parseSafePublicProfileUrl,
   verifyPublicUrlWithDns,
@@ -326,6 +331,17 @@ async function runSuite() {
     const negSim = runAtsSimulation("", -999, "");
     assert.equal(negSim.pageCount, 1);
     assert.ok(Number.isFinite(negSim.rulesScore));
+
+    assert.equal(clampSimulationPageCount(Number.POSITIVE_INFINITY), 1);
+    assert.equal(clampSimulationPageCount(120), 50);
+    assert.equal(resolveStrictnessMultiplier({ strictness: "ruthless" } as any), 1.25);
+    assert.equal(resolveStrictnessMultiplier({ strictness: "executive" } as any), 1.15);
+    const bulletRes = analyzeBulletsAndImpact("• Engineered distributed queue cutting p99 latency by 40%.\n• Responsible for server upkeep.");
+    assert.equal(bulletRes.bulletAnalyses.length, 2);
+    assert.equal(bulletRes.bulletAnalyses[0].hasActionVerb, true);
+    assert.equal(bulletRes.bulletAnalyses[0].hasMetric, true);
+    assert.equal(bulletRes.bulletAnalyses[1].hasWeakPhrase, true);
+    assert.ok(bulletRes.bulletAnalyses[1].suggestedRewrite.includes("[Insert Verified Metric"));
   });
 
   await testCase("Engine/Security", "resolveModelCalibration rejects version/epoch poisoning, bad strictness, NaN weights, and isolates shared defaults", () => {
