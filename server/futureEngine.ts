@@ -1,130 +1,10 @@
 import crypto from "crypto";
 import { runCareerMonteCarloSimulation } from "../src/utils/monteCarloClient";
-
-export interface TokenIndex {
-  tokenCount: number;
-  unigrams: Map<string, number>;
-  bigrams: Set<string>;
-  trigrams: Set<string>;
-}
-
-/**
- * Single-pass O(N) tokenizer creating unigram frequency map plus bigram & trigram inverted sets.
- * Eliminates repeated brute-force O(K * N) regex scanning over full resume strings.
- */
-export function buildTokenIndex(text: string): TokenIndex {
-  const unigrams = new Map<string, number>();
-  const bigrams = new Set<string>();
-  const trigrams = new Set<string>();
-
-  if (!text || !text.trim()) {
-    return { tokenCount: 0, unigrams, bigrams, trigrams };
-  }
-
-  const rawTokens = text
-    .toLowerCase()
-    .replace(/c\+\+/g, "cplusplus")
-    .replace(/c#/g, "csharp")
-    .replace(/ci\/cd/g, "cicd")
-    .replace(/node\.js/g, "nodejs")
-    .replace(/next\.js/g, "nextjs")
-    .replace(/react\.js/g, "reactjs")
-    .match(/[a-z0-9][a-z0-9._-]{0,32}/g) || [];
-
-  const cleanTokens: string[] = [];
-  for (let i = 0; i < rawTokens.length; i++) {
-    const tok = rawTokens[i].replace(/^[._-]+|[._-]+$/g, "");
-    if (!tok) continue;
-    cleanTokens.push(tok);
-    unigrams.set(tok, (unigrams.get(tok) || 0) + 1);
-
-    if (cleanTokens.length >= 2) {
-      const prev = cleanTokens[cleanTokens.length - 2];
-      bigrams.add(`${prev} ${tok}`);
-    }
-    if (cleanTokens.length >= 3) {
-      const prev2 = cleanTokens[cleanTokens.length - 3];
-      const prev1 = cleanTokens[cleanTokens.length - 2];
-      trigrams.add(`${prev2} ${prev1} ${tok}`);
-    }
-  }
-
-  return {
-    tokenCount: cleanTokens.length,
-    unigrams,
-    bigrams,
-    trigrams,
-  };
-}
-
-/**
- * Computes normalized BM25 (Okapi BM25: k1=1.2, b=0.75) semantic keyword saturation score (0-100)
- * in O(|queryTerms|) time using the pre-built TokenIndex.
- */
-export function computeBm25Alignment(
-  resumeIndex: TokenIndex,
-  queryTerms: string[],
-  avgDocTokens = 420
-): number {
-  if (!queryTerms.length || resumeIndex.tokenCount === 0) return 68;
-
-  const k1 = 1.2;
-  const b = 0.75;
-  const dl = resumeIndex.tokenCount;
-  let scoreSum = 0;
-  let maxPossible = 0;
-
-  for (const rawTerm of queryTerms) {
-    const normalized = rawTerm
-      .toLowerCase()
-      .replace(/c\+\+/g, "cplusplus")
-      .replace(/ci\/cd/g, "cicd")
-      .replace(/[^a-z0-9\s._-]/g, " ")
-      .trim();
-
-    const parts = normalized.split(/\s+/).filter(Boolean);
-    if (parts.length === 0) continue;
-
-    // Estimated IDF weight favors multi-word or specialized competencies
-    const idf = parts.length > 1 ? 1.85 : 1.35;
-    maxPossible += idf * (k1 + 1);
-
-    let tf = 0;
-    if (parts.length === 1) {
-      tf = resumeIndex.unigrams.get(parts[0]) || 0;
-    } else if (parts.length === 2) {
-      const phrase = `${parts[0]} ${parts[1]}`;
-      if (resumeIndex.bigrams.has(phrase)) {
-        tf = 2;
-      } else {
-        const tf1 = resumeIndex.unigrams.get(parts[0]) || 0;
-        const tf2 = resumeIndex.unigrams.get(parts[1]) || 0;
-        tf = tf1 > 0 && tf2 > 0 ? 0.7 : 0;
-      }
-    } else {
-      const trigram = `${parts[0]} ${parts[1]} ${parts[2]}`;
-      if (resumeIndex.trigrams.has(trigram)) {
-        tf = 2.5;
-      } else {
-        let matched = 0;
-        for (const p of parts) {
-          if ((resumeIndex.unigrams.get(p) || 0) > 0) matched++;
-        }
-        tf = matched >= Math.ceil(parts.length * 0.66) ? 1.0 : 0;
-      }
-    }
-
-    if (tf > 0) {
-      const numerator = tf * (k1 + 1);
-      const denominator = tf + k1 * (1 - b + b * (dl / avgDocTokens));
-      scoreSum += idf * (numerator / denominator);
-    }
-  }
-
-  if (maxPossible <= 0) return 72;
-  const ratio = scoreSum / maxPossible;
-  return Math.min(99, Math.max(36, Math.round(36 + ratio * 63)));
-}
+export {
+  type TokenIndex,
+  buildTokenIndex,
+  computeBm25Alignment,
+} from "./tokenIndexBm25";
 
 interface SkillDecayProfile {
   tier: "Perennial Invariant" | "Architectural Core" | "Ephemeral Syntax";
@@ -465,9 +345,11 @@ export function buildFutureIntelligence(params: {
       ? skillHalfLives.reduce((acc, s) => acc + s.automationExposure, 0) / skillHalfLives.length
       : 42;
 
+  const safeResumeText = typeof resumeText === "string" ? resumeText : "";
+  const safeBm25Score = Number.isFinite(bm25Score) ? bm25Score : 68;
   const base2026 = Math.min(98, Math.max(48, Math.round(100 - avgExposure * 0.55 + Math.min(18, extractedMetrics.length * 3))));
   const base2050 = Math.min(96, Math.max(38, Math.round(base2026 * 0.84 + invariantCount * 4 + architecturalCount * 1.5)));
-  const base5026 = Math.min(95, Math.max(32, Math.round(45 + invariantCount * 8 + irreducibleBulletsCount * 4 + (bm25Score - 50) * 0.3)));
+  const base5026 = Math.min(95, Math.max(32, Math.round(45 + invariantCount * 8 + irreducibleBulletsCount * 4 + (safeBm25Score - 50) * 0.3)));
 
   const mitigations = bullets
     .filter((b) => !b.hasMetric || b.hasWeakPhrase)
@@ -544,7 +426,7 @@ export function buildFutureIntelligence(params: {
 
   // SHA-256 Cryptographic Attestation
   const tHash0 = performance.now();
-  const normalizedResume = resumeText.trim().replace(/\s+/g, " ");
+  const normalizedResume = safeResumeText.trim().replace(/\s+/g, " ");
   const resumeFingerprint = crypto.createHash("sha256").update(normalizedResume).digest("hex");
   const linkedinStatus = hasLinkedIn ? ("verified" as const) : ("missing_excluded" as const);
   const issuedAt = new Date().toISOString();
@@ -553,7 +435,7 @@ export function buildFutureIntelligence(params: {
     linkedinStatus,
     calibrationEpoch,
     foundSkillsCount: foundSkills.length,
-    bm25Score,
+    bm25Score: safeBm25Score,
     projected5026Resilience: optimalCareerPath.projected5026Resilience,
   });
   const attestationDigest = crypto.createHash("sha256").update(attestationPayload).digest("hex");
@@ -616,7 +498,7 @@ export function buildFutureIntelligence(params: {
   ];
 
   return {
-    algorithmicProfile: `O(N) Token Index + Okapi BM25 (${bm25Score}%) + Monte Carlo + Dijkstra DAG + SHA-256`,
+    algorithmicProfile: `O(N) Token Index + Okapi BM25 (${safeBm25Score}%) + Monte Carlo + Dijkstra DAG + SHA-256`,
     skillHalfLives,
     resilienceHorizons,
     optimalCareerPath,

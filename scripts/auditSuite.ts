@@ -23,6 +23,10 @@ import {
   resolveStrictnessMultiplier,
 } from "../server/atsBulletAnalyzer";
 import {
+  buildTokenIndex,
+  computeBm25Alignment,
+} from "../server/tokenIndexBm25";
+import {
   isPublicRoutableIp,
   parseSafePublicProfileUrl,
   verifyPublicUrlWithDns,
@@ -474,6 +478,13 @@ async function runSuite() {
       assert.ok(Number.isFinite(role.probabilityPct) && role.probabilityPct >= 0 && role.probabilityPct <= 100);
       assert.ok(Number.isFinite(role.medianYearsToReach));
     }
+
+    const idx = buildTokenIndex("TypeScript Node.js CI/CD system design");
+    assert.ok(idx.tokenCount >= 4);
+    assert.equal(buildTokenIndex("").tokenCount, 0);
+    assert.equal(computeBm25Alignment(idx, ["TypeScript", "CI/CD"], 0), computeBm25Alignment(idx, ["TypeScript", "CI/CD"], 420));
+    assert.equal(computeBm25Alignment(idx, ["TypeScript"], Number.NaN), computeBm25Alignment(idx, ["TypeScript"], 420));
+    assert.equal(computeBm25Alignment(idx, []), 68);
   });
 
   // =========================================================================
