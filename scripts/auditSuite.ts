@@ -631,6 +631,14 @@ async function runSuite() {
     assert.equal(fastValue, "ok");
     assert.equal(capturedFastSignal?.aborted, false);
 
+    // Non-finite timeout falls back to default deadline instead of firing immediately at 1ms
+    const nanSafeValue = await runWithAttemptTimeout(Number.NaN, async (signal) => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      assert.equal(signal.aborted, false);
+      return "safe";
+    });
+    assert.equal(nanSafeValue, "safe");
+
     // Hung operation aborts promptly via AbortSignal and rejects with 504 UPSTREAM_TIMEOUT
     let capturedHungSignal: AbortSignal | undefined;
     const t0 = Date.now();
