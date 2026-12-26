@@ -2106,8 +2106,13 @@ async function runSuite() {
     const creativeTplSrc = fs.readFileSync(path.join(repoRoot, "src/components/pdfTemplates/CreativeImpactTemplate.tsx"), "utf-8");
     assert.ok(creativeTplSrc.includes("clampBarPct("), "Missing clampBarPct guard in CreativeImpactTemplate.tsx");
     assert.ok(pdfPreviewSrc.includes('role="switch"'), "Missing switch role on section toggles in PdfExportPreviewModal.tsx");
-    assert.ok(pdfPreviewSrc.includes("aria-checked={checked}"), "Missing aria-checked on section switches in PdfExportPreviewModal.tsx");
+    assert.ok(pdfPreviewSrc.includes('aria-checked={checked}'), "Missing aria-checked on section switches in PdfExportPreviewModal.tsx");
     assert.ok(pdfPreviewSrc.includes('htmlFor="pdf-candidate-display-name"'), "Missing label htmlFor binding in PdfExportPreviewModal.tsx");
+    assert.ok(pdfPreviewSrc.includes("<ExportTemplateSelector"), "Missing ExportTemplateSelector mount in PdfExportPreviewModal.tsx");
+    assert.ok(pdfPreviewSrc.includes("<ReportAccentPalettePicker"), "Missing ReportAccentPalettePicker mount in PdfExportPreviewModal.tsx");
+    const pdfControlsSrc = fs.readFileSync(path.join(repoRoot, "src/components/PdfExportTemplateControls.tsx"), "utf-8");
+    assert.ok(pdfControlsSrc.includes("sanitizeDownloadFilenameStem("), "Missing sanitizeDownloadFilenameStem guard in PdfExportTemplateControls.tsx");
+    assert.ok(pdfControlsSrc.includes("export function clampPreviewScore("), "Missing clampPreviewScore helper in PdfExportTemplateControls.tsx");
 
     const scorecardSrc = fs.readFileSync(path.join(repoRoot, "src/components/ScorecardTabView.tsx"), "utf-8");
     const scorecardReasoningSrc = fs.readFileSync(path.join(repoRoot, "src/components/ScorecardReasoningPanels.tsx"), "utf-8");

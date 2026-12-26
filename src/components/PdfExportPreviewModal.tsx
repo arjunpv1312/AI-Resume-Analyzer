@@ -7,7 +7,6 @@ import {
   CheckSquare,
   Square,
   Wand2,
-  Award,
   TrendingUp,
   Target,
   Sliders,
@@ -16,15 +15,20 @@ import {
   GraduationCap,
   CheckCircle2,
   Eye,
-  Layout,
-  AlignLeft,
-  Check,
 } from "lucide-react";
 import {
   PdfPreviewTemplates,
   type ExportTemplate,
   type ReportAccentTheme,
 } from "./PdfPreviewTemplates";
+import {
+  ExportTemplateSelector,
+  ReportAccentPalettePicker,
+  clampPreviewScore,
+  formatExportTemplateLabel,
+  buildPdfPreviewDocumentTitle,
+  resolvePreviewFallbackData,
+} from "./PdfExportTemplateControls";
 
 export type { ExportTemplate };
 
@@ -71,13 +75,7 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
 
   const handlePrint = useReactToPrint({
     contentRef: printAreaRef,
-    documentTitle: `${customName.replace(/\s+/g, "_")}_${
-      exportTemplate === "modern-executive"
-        ? "Modern_Executive"
-        : exportTemplate === "minimalist-ats"
-        ? "Minimalist_ATS"
-        : "Creative_Impact"
-    }_ATS_Report`,
+    documentTitle: buildPdfPreviewDocumentTitle(customName, exportTemplate),
   });
 
   useEffect(() => {
@@ -92,61 +90,17 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
   if (!isOpen || !result) return null;
 
   const targetRole = result.careerPath?.topRole || result.targetRole || "Executive Leader";
-  const overallScore = result.overallScore || 85;
-  const atsCompatibility = result.atsCompatibility || 88;
-  const skillsMatch = result.skillsMatch || 82;
-  const formattingScore = result.formattingHealthScore || result.atsAnalysis?.formattingScore || 90;
+  const overallScore = clampPreviewScore(result.overallScore, 85);
+  const atsCompatibility = clampPreviewScore(result.atsCompatibility, 88);
+  const skillsMatch = clampPreviewScore(result.skillsMatch, 82);
+  const formattingScore = clampPreviewScore(
+    result.formattingHealthScore ?? result.atsAnalysis?.formattingScore,
+    90
+  );
 
   // Extracted or synthesized experience & education blocks for high-fidelity export
-  const experienceItems = (result.careerTimeline && result.careerTimeline.length > 0)
-    ? result.careerTimeline
-    : [
-        {
-          role: result.careerPath?.topRole || "Senior Technology & Engineering Leader",
-          company: "Enterprise Scale Systems & Cloud Platform",
-          duration: "2021 – Present",
-          highlights: [
-            "Architected zero-trust distributed cloud infrastructure servicing 2.4M+ daily active enterprise users.",
-            "Spearheaded technical vision and mentored cross-functional engineering teams across multi-region deployments.",
-            "Accelerated release delivery velocity by 42% through unified CI/CD pipelines and automated testing harnesses.",
-          ],
-        },
-        {
-          role: "Staff Software Architect",
-          company: "NextGen Cloud Solutions",
-          duration: "2018 – 2021",
-          highlights: [
-            "Led migration of monolithic legacy services to containerized event-driven microservices architecture.",
-            "Decreased cloud compute overhead costs by 38% through real-time resource auto-scaling policies.",
-            "Partnered with executive leadership to establish quarterly engineering benchmarks and security audits.",
-          ],
-        },
-      ];
-
-  const educationItems = (result.education && result.education.length > 0)
-    ? result.education
-    : (result.educationHistory && result.educationHistory.length > 0)
-    ? result.educationHistory
-    : [
-        {
-          degree: "B.S. in Computer Science & Distributed Systems",
-          school: "University of California, Berkeley",
-          year: "2014 – 2018",
-          honors: "Honors Scholar · Magna Cum Laude",
-        },
-        {
-          degree: "Executive Leadership in Engineering & Innovation",
-          school: "MIT Professional Education",
-          year: "2021",
-          honors: "Credential of Readiness",
-        },
-      ];
-
-  const certificationItems = result.improvementPlan?.recommendedCertifications || [
-    "AWS Certified Solutions Architect – Professional",
-    "Google Cloud Certified Professional Cloud Architect",
-    "Certified Kubernetes Administrator (CKA)",
-  ];
+  const { experienceItems, educationItems, certificationItems } =
+    resolvePreviewFallbackData(result);
 
   const initials =
     customName
@@ -233,155 +187,10 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
             <div className="lg:col-span-4 p-5 md:p-6 bg-zinc-50 dark:bg-[#0c0c10] border-r border-zinc-200 dark:border-zinc-800 overflow-y-auto space-y-6 flex flex-col justify-between">
               <div className="space-y-6">
                 {/* 1. Export Template Selector */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
-                      <Layout className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" aria-hidden="true" />
-                      <span>Export Template</span>
-                    </span>
-                    <span className="text-[10px] text-violet-700 dark:text-violet-400 font-mono font-bold uppercase">
-                      {exportTemplate === "modern-executive"
-                        ? "Modern Executive"
-                        : exportTemplate === "minimalist-ats"
-                        ? "Minimalist ATS"
-                        : "Creative Impact"}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-2">
-                    {/* Option 1: Modern Executive */}
-                    <button
-                      type="button"
-                      aria-pressed={exportTemplate === "modern-executive"}
-                      onClick={() => setExportTemplate("modern-executive")}
-                      className={`p-2.5 rounded-2xl border text-left transition-all flex items-start justify-between cursor-pointer group ${
-                        exportTemplate === "modern-executive"
-                          ? "bg-violet-50 dark:bg-violet-950/40 border-violet-500 ring-1 ring-violet-500/40 text-zinc-950 dark:text-white"
-                          : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700"
-                      }`}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <div
-                          className={`p-1.5 rounded-xl mt-0.5 ${
-                            exportTemplate === "modern-executive"
-                              ? "bg-violet-100 dark:bg-violet-900/50 text-violet-700 dark:text-violet-300"
-                              : "bg-zinc-100 dark:bg-[#16161d] text-zinc-500 dark:text-zinc-400 group-hover:text-zinc-950 dark:group-hover:text-white"
-                          }`}
-                        >
-                          <Award className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <div className="text-xs font-bold flex items-center gap-1.5">
-                            <span>Modern Executive</span>
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/60 text-violet-800 dark:text-violet-200 font-mono font-bold uppercase">
-                              Recommended
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
-                            Corporate balance with executive scorecards, strategic roadmaps & verified badges
-                          </p>
-                        </div>
-                      </div>
-                      <div
-                        className={`w-4 h-4 rounded-full mt-1 flex items-center justify-center shrink-0 border ${
-                          exportTemplate === "modern-executive"
-                            ? "border-violet-600 bg-violet-600 text-white"
-                            : "border-zinc-300 dark:border-zinc-700 bg-transparent text-transparent"
-                        }`}
-                      >
-                        <Check className="w-2.5 h-2.5 stroke-[3]" />
-                      </div>
-                    </button>
-
-                    {/* Option 2: Minimalist ATS */}
-                    <button
-                      type="button"
-                      aria-pressed={exportTemplate === "minimalist-ats"}
-                      onClick={() => setExportTemplate("minimalist-ats")}
-                      className={`p-2.5 rounded-2xl border text-left transition-all flex items-start justify-between cursor-pointer group ${
-                        exportTemplate === "minimalist-ats"
-                          ? "bg-violet-50 dark:bg-violet-950/40 border-violet-500 ring-1 ring-violet-500/40 text-zinc-950 dark:text-white"
-                          : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700"
-                      }`}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <div
-                          className={`p-1.5 rounded-xl mt-0.5 ${
-                            exportTemplate === "minimalist-ats"
-                              ? "bg-violet-100 dark:bg-violet-900/50 text-violet-700 dark:text-violet-300"
-                              : "bg-zinc-100 dark:bg-[#16161d] text-zinc-500 dark:text-zinc-400 group-hover:text-zinc-950 dark:group-hover:text-white"
-                          }`}
-                        >
-                          <AlignLeft className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <div className="text-xs font-bold flex items-center gap-1.5">
-                            <span>Minimalist ATS</span>
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-200 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-mono font-bold uppercase">
-                              100% Parsable
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
-                            High-density linear architecture, hairline rules & clean text flow designed for parsing bots
-                          </p>
-                        </div>
-                      </div>
-                      <div
-                        className={`w-4 h-4 rounded-full mt-1 flex items-center justify-center shrink-0 border ${
-                          exportTemplate === "minimalist-ats"
-                            ? "border-violet-600 bg-violet-600 text-white"
-                            : "border-zinc-300 dark:border-zinc-700 bg-transparent text-transparent"
-                        }`}
-                      >
-                        <Check className="w-2.5 h-2.5 stroke-[3]" />
-                      </div>
-                    </button>
-
-                    {/* Option 3: Creative Impact */}
-                    <button
-                      type="button"
-                      aria-pressed={exportTemplate === "creative-impact"}
-                      onClick={() => setExportTemplate("creative-impact")}
-                      className={`p-2.5 rounded-2xl border text-left transition-all flex items-start justify-between cursor-pointer group ${
-                        exportTemplate === "creative-impact"
-                          ? "bg-purple-50 dark:bg-purple-950/40 border-purple-500 ring-1 ring-purple-500/40 text-zinc-950 dark:text-white"
-                          : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700"
-                      }`}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <div
-                          className={`p-1.5 rounded-xl mt-0.5 ${
-                            exportTemplate === "creative-impact"
-                              ? "bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300"
-                              : "bg-zinc-100 dark:bg-[#16161d] text-zinc-500 dark:text-zinc-400 group-hover:text-zinc-950 dark:group-hover:text-white"
-                          }`}
-                        >
-                          <Wand2 className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <div className="text-xs font-bold flex items-center gap-1.5">
-                            <span>Creative Impact</span>
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-200 font-mono font-bold uppercase">
-                              Visual Focus
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
-                            Hero banner, visual horizontal score progress bars, dynamic two-column split & executive accents
-                          </p>
-                        </div>
-                      </div>
-                      <div
-                        className={`w-4 h-4 rounded-full mt-1 flex items-center justify-center shrink-0 border ${
-                          exportTemplate === "creative-impact"
-                            ? "border-purple-600 bg-purple-600 text-white"
-                            : "border-zinc-300 dark:border-zinc-700 bg-transparent text-transparent"
-                        }`}
-                      >
-                        <Check className="w-2.5 h-2.5 stroke-[3]" />
-                      </div>
-                    </button>
-                  </div>
-                </div>
+                <ExportTemplateSelector
+                  exportTemplate={exportTemplate}
+                  onSelect={setExportTemplate}
+                />
 
                 {/* 2. Document Customization Options */}
                 <div className="space-y-3 pt-4 border-t border-zinc-200 dark:border-zinc-800">
@@ -408,49 +217,10 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                   </div>
 
                   {exportTemplate !== "minimalist-ats" && (
-                    <div className="space-y-2">
-                      <span className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 block">
-                        Visual Accent Palette
-                      </span>
-                      <div className="grid grid-cols-3 gap-2">
-                        <button
-                          type="button"
-                          aria-pressed={reportTheme === "violet"}
-                          onClick={() => setReportTheme("violet")}
-                          className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                            reportTheme === "violet"
-                              ? "bg-violet-600 text-white font-black shadow-sm"
-                              : "bg-white dark:bg-[#16161d] border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-violet-400"
-                          }`}
-                        >
-                          Deep Violet
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={reportTheme === "obsidian"}
-                          onClick={() => setReportTheme("obsidian")}
-                          className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                            reportTheme === "obsidian"
-                              ? "bg-zinc-950 text-white font-black shadow-sm border border-purple-500"
-                              : "bg-white dark:bg-[#16161d] border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-purple-400"
-                          }`}
-                        >
-                          Obsidian
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={reportTheme === "mono"}
-                          onClick={() => setReportTheme("mono")}
-                          className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                            reportTheme === "mono"
-                              ? "bg-zinc-200 text-zinc-950 font-black shadow-sm"
-                              : "bg-white dark:bg-[#16161d] border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400"
-                          }`}
-                        >
-                          Classic Mono
-                        </button>
-                      </div>
-                    </div>
+                    <ReportAccentPalettePicker
+                      reportTheme={reportTheme}
+                      onSelect={setReportTheme}
+                    />
                   )}
                 </div>
 
@@ -612,11 +382,7 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                 </span>
                 <span className="text-[11px] font-mono bg-white dark:bg-[#111116] px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-800 flex items-center gap-1.5">
                   <span className="text-violet-700 dark:text-violet-400 font-bold uppercase">
-                    {exportTemplate === "modern-executive"
-                      ? "Modern Executive"
-                      : exportTemplate === "minimalist-ats"
-                      ? "Minimalist ATS"
-                      : "Creative Impact"}
+                    {formatExportTemplateLabel(exportTemplate)}
                   </span>
                   <span className="text-zinc-400 dark:text-zinc-600">·</span>
                   <span>{selectedCount} Sections</span>
