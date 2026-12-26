@@ -2127,6 +2127,16 @@ async function runSuite() {
     assert.ok(careerActionPlanSrc.includes("aria-expanded={false}"), "Missing aria-expanded on expand example toggle in CareerActionPlanSection.tsx");
     assert.ok(careerActionPlanSrc.includes("clearTimeout("), "Missing copy timer cleanup in CareerActionPlanSection.tsx");
 
+    const historyModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/HistoryComparisonModal.tsx"), "utf-8");
+    const historySectionsSrc = fs.readFileSync(path.join(repoRoot, "src/components/HistoryComparisonSections.tsx"), "utf-8");
+    assert.ok(historyModalSrc.includes("<HistoryScoreMetricsGrid"), "Missing HistoryScoreMetricsGrid mount in HistoryComparisonModal.tsx");
+    assert.ok(historyModalSrc.includes("<HistoryComparisonColumns"), "Missing HistoryComparisonColumns mount in HistoryComparisonModal.tsx");
+    assert.ok(historyModalSrc.includes("<HistoryContentDiffSection"), "Missing HistoryContentDiffSection mount in HistoryComparisonModal.tsx");
+    assert.ok(historyModalSrc.includes("clearTimeout("), "Missing copy timer cleanup in HistoryComparisonModal.tsx");
+    assert.ok(historySectionsSrc.includes("export function clampComparisonScore("), "Missing clampComparisonScore export in HistoryComparisonSections.tsx");
+    assert.ok(historySectionsSrc.includes("export function calculateScoreImprovement("), "Missing calculateScoreImprovement export in HistoryComparisonSections.tsx");
+    assert.ok(historySectionsSrc.includes('role="progressbar"'), "Missing progressbar role in HistoryComparisonSections.tsx");
+
     const guideModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/AtsGuideModal.tsx"), "utf-8");
     assert.ok(guideModalSrc.includes('role="dialog"'), "Missing role=dialog in AtsGuideModal.tsx");
     assert.ok(guideModalSrc.includes('aria-modal="true"'), "Missing aria-modal=true in AtsGuideModal.tsx");
