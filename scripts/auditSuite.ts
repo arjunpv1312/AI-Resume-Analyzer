@@ -2111,6 +2111,17 @@ async function runSuite() {
     assert.ok(shareRendererSrc.includes("export function clampTrustCardScore("), "Missing clampTrustCardScore helper in trustScoreCardRenderer.ts");
     assert.ok(shareRendererSrc.includes("export function drawTrustScoreCardCanvas("), "Missing drawTrustScoreCardCanvas export in trustScoreCardRenderer.ts");
 
+    const careerPrepSrc = fs.readFileSync(path.join(repoRoot, "src/components/CareerPrepTabView.tsx"), "utf-8");
+    const careerTrajectorySrc = fs.readFileSync(path.join(repoRoot, "src/components/CareerTrajectorySection.tsx"), "utf-8");
+    const careerActionPlanSrc = fs.readFileSync(path.join(repoRoot, "src/components/CareerActionPlanSection.tsx"), "utf-8");
+    assert.ok(careerPrepSrc.includes("<CareerTrajectorySection"), "Missing CareerTrajectorySection mount in CareerPrepTabView.tsx");
+    assert.ok(careerPrepSrc.includes("<CareerActionPlanSection"), "Missing CareerActionPlanSection mount in CareerPrepTabView.tsx");
+    assert.ok(careerPrepSrc.includes('aria-label="Copy headline draft"'), "Missing aria-label on headline copy button in CareerPrepTabView.tsx");
+    assert.ok(careerTrajectorySrc.includes("<D3CareerGraph"), "Missing D3CareerGraph mount in CareerTrajectorySection.tsx");
+    assert.ok(careerActionPlanSrc.includes("aria-pressed={isDone}"), "Missing aria-pressed on action item toggle in CareerActionPlanSection.tsx");
+    assert.ok(careerActionPlanSrc.includes("aria-expanded={false}"), "Missing aria-expanded on expand example toggle in CareerActionPlanSection.tsx");
+    assert.ok(careerActionPlanSrc.includes("clearTimeout("), "Missing copy timer cleanup in CareerActionPlanSection.tsx");
+
     const guideModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/AtsGuideModal.tsx"), "utf-8");
     assert.ok(guideModalSrc.includes('role="dialog"'), "Missing role=dialog in AtsGuideModal.tsx");
     assert.ok(guideModalSrc.includes('aria-modal="true"'), "Missing aria-modal=true in AtsGuideModal.tsx");
