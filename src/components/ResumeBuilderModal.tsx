@@ -4,15 +4,9 @@ import { useReactToPrint } from "react-to-print";
 import type { AtsResumeData } from "../utils/docxExport";
 import type { AtsBuilderTemplateStyle } from "../utils/pdfExport";
 import { applyPatchToSnapshot } from "../utils/resumePatch";
-import { apiFetchWithTimeout } from "../utils/apiError";
 import { useAtsScoreEngine } from "../hooks/useAtsScoreEngine";
-import {
-  buildFallbackBuilderResume,
-  buildFallbackBulletImprovement,
-  createDefaultStudioCopilotMessages,
-  parseSelectedBulletKey,
-  type BulletImprovementResult,
-} from "../utils/resumeBuilderFallbacks";
+import { useResumeBuilderActions } from "../hooks/useResumeBuilderActions";
+import { createDefaultStudioCopilotMessages } from "../utils/resumeBuilderFallbacks";
 import { AtsCopilotChat } from "./AtsCopilotChat";
 import {
   ResumeBuilderBulletImproverStrip,
@@ -96,11 +90,9 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
 
   const [activeTab, setActiveTab] = useState<ResumeBuilderTabId>("pdf");
   const [templateStyle, setTemplateStyle] = useState<AtsBuilderTemplateStyle>("classic-executive");
-  const [isGeneratingInitial, setIsGeneratingInitial] = useState(false);
-
-  // Undo history & toast notifications
-  const [undoStack, setUndoStack] = useState<AtsResumeData[]>([]);
-  const [appliedNotification, setAppliedNotification] = useState<string | null>(null);
+  const [pdfZoom, setPdfZoom] = useState<number>(100);
+  const [pdfViewType, setPdfViewType] = useState<"native" | "stage">("native");
+  const [vectorNumPages, setVectorNumPages] = useState<number>(1);
   const [externalPromptRequest, setExternalPromptRequest] = useState<{
     id: number;
     prompt: string;
@@ -119,55 +111,49 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
   const baselineScore = analysisResult?.overallScore || 75;
   const scoreDelta = activeScore - baselineScore;
 
-  // Real-Time PDF Previewer State
-  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
-  const [pdfZoom, setPdfZoom] = useState<number>(100);
-  const [pdfViewType, setPdfViewType] = useState<"native" | "stage">("native");
-  const [vectorNumPages, setVectorNumPages] = useState<number>(1);
-  const [vectorRenderError, setVectorRenderError] = useState<boolean>(false);
-  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
-
-  // Immediate DOCX Download State
-  const [isDownloadingDocx, setIsDownloadingDocx] = useState(false);
-  const [docxDownloaded, setDocxDownloaded] = useState(false);
-
-  // Specific Bullet Metric Improver Drawer
-  const [isBulletImproverOpen, setIsBulletImproverOpen] = useState(false);
-  const [selectedExpKey, setSelectedExpKey] = useState<string>("");
-  const [isImprovingBullet, setIsImprovingBullet] = useState(false);
-  const [bulletImprovementResult, setBulletImprovementResult] =
-    useState<BulletImprovementResult | null>(null);
+  const {
+    isGeneratingInitial,
+    undoStack,
+    appliedNotification,
+    pdfBlobUrl,
+    isGeneratingPdf,
+    vectorRenderError,
+    setVectorRenderError,
+    isDownloadingPdf,
+    isDownloadingDocx,
+    docxDownloaded,
+    isBulletImproverOpen,
+    setIsBulletImproverOpen,
+    selectedExpKey,
+    setSelectedExpKey,
+    isImprovingBullet,
+    bulletImprovementResult,
+    setBulletImprovementResult,
+    handleApplyChatPatch,
+    handleApplyAllChatPatches,
+    handleUndoLastPatch,
+    handleImmediateDocxDownload,
+    handleImmediatePdfDownload,
+    handleOpenBulletImprover,
+    handleExecuteImproveBullet,
+    handleApplyImprovedBullet,
+  } = useResumeBuilderActions({
+    isOpen,
+    resumeData,
+    setResumeData,
+    setChatMessages,
+    persona,
+    templateStyle,
+    rawResumeText,
+    jobDescription,
+    analysisResult,
+  });
 
   const printPreviewRef = useRef<HTMLDivElement>(null);
-  const pdfBlobUrlRef = useRef<string | null>(null);
-  const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const docxToastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isMountedRef = useRef(true);
+  const lastFramedSkillRef = useRef<string | null>(null);
   const handlePdfPrint = useReactToPrint({
     contentRef: printPreviewRef,
   });
-
-  const triggerToast = (msg: string) => {
-    setAppliedNotification(msg);
-    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
-    toastTimeoutRef.current = setTimeout(() => {
-      if (isMountedRef.current) setAppliedNotification(null);
-    }, 3200);
-  };
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-      if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
-      if (docxToastTimeoutRef.current) clearTimeout(docxToastTimeoutRef.current);
-      if (pdfBlobUrlRef.current) {
-        URL.revokeObjectURL(pdfBlobUrlRef.current);
-        pdfBlobUrlRef.current = null;
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -177,57 +163,6 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen, onClose]);
-
-  // Real-time PDF Blob generation whenever resumeData or templateStyle changes
-  useEffect(() => {
-    if (!resumeData) return;
-    let isMounted = true;
-    const timer = setTimeout(async () => {
-      try {
-        setIsGeneratingPdf(true);
-        const { generateAtsResumePdfBlob } = await import("../utils/pdfExport");
-        const blob = await generateAtsResumePdfBlob(resumeData, templateStyle);
-        const url = URL.createObjectURL(blob);
-        if (isMounted) {
-          setVectorRenderError(false);
-          setPdfBlobUrl((prev) => {
-            if (prev) URL.revokeObjectURL(prev);
-            pdfBlobUrlRef.current = url;
-            return url;
-          });
-        } else {
-          URL.revokeObjectURL(url);
-        }
-      } catch (err) {
-        console.warn("Real-time PDF compilation error:", err);
-      } finally {
-        if (isMounted) setIsGeneratingPdf(false);
-      }
-    }, 320);
-
-    return () => {
-      isMounted = false;
-      clearTimeout(timer);
-    };
-  }, [resumeData, templateStyle]);
-
-  // Default selected bullet
-  useEffect(() => {
-    if (resumeData?.experience && resumeData.experience.length > 0 && !selectedExpKey) {
-      const firstExp = resumeData.experience[0];
-      if (firstExp.bulletPoints && firstExp.bulletPoints.length > 0) {
-        setSelectedExpKey(`${firstExp.id || "exp_0"}:0`);
-      }
-    }
-  }, [resumeData, selectedExpKey]);
-
-  const lastFramedSkillRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (isOpen && !resumeData && !isGeneratingInitial) {
-      generateInitialAtsResume();
-    }
-  }, [isOpen]);
 
   // Auto-trigger skill framing if initialSkillToFrame is passed
   useEffect(() => {
@@ -248,210 +183,7 @@ export const ResumeBuilderModal: React.FC<ResumeBuilderModalProps> = ({
       handleApplyChatPatch(pendingPatchToApply.patch, pendingPatchToApply.messageId);
       onClearPendingPatch?.();
     }
-  }, [isOpen, pendingPatchToApply, resumeData]);
-
-  const generateInitialAtsResume = async () => {
-    setIsGeneratingInitial(true);
-    try {
-      const res = await apiFetchWithTimeout("/api/generate-ats-resume", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        timeoutMs: 45_000,
-        body: JSON.stringify({
-          resumeText: rawResumeText,
-          jobDescription,
-          analysisResult,
-        }),
-      });
-      const data = await res.json();
-      if (!isMountedRef.current) return;
-      if (res.ok && data.name) {
-        setResumeData(data);
-      } else {
-        setResumeData(buildFallbackBuilderResume(rawResumeText, analysisResult));
-      }
-    } catch (err) {
-      console.error("Initial ATS resume structuring error:", err);
-    } finally {
-      if (isMountedRef.current) setIsGeneratingInitial(false);
-    }
-  };
-
-  // Apply structured AI patch cleanly with Undo snapshot
-  const handleApplyChatPatch = (patch: AtsResumePatch, messageId: string) => {
-    if (!resumeData) return;
-
-    const snapshot: AtsResumeData = JSON.parse(JSON.stringify(resumeData));
-    setUndoStack((prev) => [...prev.slice(-14), snapshot]);
-    setResumeData((prev) => (prev ? applyPatchToSnapshot(prev, patch) : prev));
-
-    setChatMessages((prev) =>
-      prev.map((m) =>
-        m.id === messageId
-          ? {
-              ...m,
-              patches: m.patches?.map((p) => (p.id === patch.id ? { ...p, applied: true } : p)),
-            }
-          : m
-      )
-    );
-
-    triggerToast(`Applied: ${patch.label}`);
-  };
-
-  const handleApplyAllChatPatches = (
-    entries: { patch: AtsResumePatch; messageId: string }[]
-  ) => {
-    if (!resumeData || entries.length === 0) return;
-    const snapshot: AtsResumeData = JSON.parse(JSON.stringify(resumeData));
-    setUndoStack((prev) => [...prev.slice(-14), snapshot]);
-
-    setResumeData((prev) => {
-      if (!prev) return prev;
-      return entries.reduce((acc, entry) => applyPatchToSnapshot(acc, entry.patch), prev);
-    });
-
-    const appliedPairKeys = new Set(entries.map((e) => `${e.messageId}::${e.patch.id}`));
-    setChatMessages((prev) =>
-      prev.map((m) => ({
-        ...m,
-        patches: m.patches?.map((p) =>
-          appliedPairKeys.has(`${m.id}::${p.id}`) ? { ...p, applied: true } : p
-        ),
-      }))
-    );
-
-    triggerToast(`Applied ${entries.length} high-confidence fixes`);
-  };
-
-  const handleUndoLastPatch = () => {
-    if (undoStack.length === 0) return;
-    const lastState = undoStack[undoStack.length - 1];
-    setUndoStack((prev) => prev.slice(0, -1));
-    setResumeData(lastState);
-    triggerToast("Reverted last edit");
-  };
-
-  const handleImmediateDocxDownload = async () => {
-    if (!resumeData) return;
-    try {
-      setIsDownloadingDocx(true);
-      const { exportAtsResumeToDocx } = await import("../utils/docxExport");
-      await exportAtsResumeToDocx(resumeData);
-      if (!isMountedRef.current) return;
-      setDocxDownloaded(true);
-      if (docxToastTimeoutRef.current) clearTimeout(docxToastTimeoutRef.current);
-      docxToastTimeoutRef.current = setTimeout(() => {
-        if (isMountedRef.current) setDocxDownloaded(false);
-      }, 3000);
-    } catch (err) {
-      console.error("Immediate DOCX export failed:", err);
-    } finally {
-      if (isMountedRef.current) setIsDownloadingDocx(false);
-    }
-  };
-
-  const handleImmediatePdfDownload = async () => {
-    if (!resumeData) return;
-    try {
-      setIsDownloadingPdf(true);
-      const { downloadAtsResumePdf } = await import("../utils/pdfExport");
-      await downloadAtsResumePdf(resumeData, templateStyle);
-    } catch (err) {
-      console.error("PDF download failed:", err);
-    } finally {
-      if (isMountedRef.current) setIsDownloadingPdf(false);
-    }
-  };
-
-  const handleOpenBulletImprover = (expId: string, bpIdx: number) => {
-    setSelectedExpKey(`${expId}:${bpIdx}`);
-    setIsBulletImproverOpen(true);
-    setBulletImprovementResult(null);
-  };
-
-  const handleExecuteImproveBullet = async () => {
-    if (!resumeData) return;
-    const parsed = parseSelectedBulletKey(selectedExpKey);
-    if (!parsed) return;
-    const { expId, bpIdx } = parsed;
-
-    const exp =
-      resumeData.experience?.find((e, idx) => (e.id || `exp_${idx}`) === expId) ||
-      resumeData.experience?.[0];
-    if (!exp || !exp.bulletPoints?.[bpIdx]) return;
-
-    const originalBullet = exp.bulletPoints[bpIdx];
-    setIsImprovingBullet(true);
-    setBulletImprovementResult(null);
-
-    try {
-      const res = await apiFetchWithTimeout("/api/improve-bullet", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        timeoutMs: 30_000,
-        body: JSON.stringify({
-          bulletPoint: originalBullet,
-          position: exp.position,
-          company: exp.company,
-          jobDescription,
-          targetRole: analysisResult?.targetRole || exp.position,
-        }),
-      });
-
-      const data = await res.json();
-      if (!isMountedRef.current) return;
-      if (res.ok && data.improvedBullet) {
-        setBulletImprovementResult(data);
-      } else {
-        setBulletImprovementResult(buildFallbackBulletImprovement(exp.company, exp.position));
-      }
-    } catch (err) {
-      console.error("Improve bullet error:", err);
-    } finally {
-      if (isMountedRef.current) setIsImprovingBullet(false);
-    }
-  };
-
-  const handleApplyImprovedBullet = (newBullet: string) => {
-    if (!resumeData) return;
-    const parsed = parseSelectedBulletKey(selectedExpKey);
-    if (!parsed) return;
-    const { expId, bpIdx } = parsed;
-
-    setUndoStack((prev) => [...prev.slice(-14), JSON.parse(JSON.stringify(resumeData))]);
-
-    let expCompany = "";
-    setResumeData((prev) => {
-      if (!prev) return null;
-      const updatedExperience = prev.experience.map((e, idx) => {
-        if ((e.id || `exp_${idx}`) === expId) {
-          expCompany = e.company;
-          const updatedBullets = [...e.bulletPoints];
-          if (bpIdx < updatedBullets.length) {
-            updatedBullets[bpIdx] = newBullet;
-          }
-          return { ...e, bulletPoints: updatedBullets };
-        }
-        return e;
-      });
-      return { ...prev, experience: updatedExperience };
-    });
-
-    setChatMessages((prev) => [
-      ...prev,
-      {
-        id: `applied_${Date.now()}`,
-        role: "model",
-        text: `Updated bullet in ${expCompany || "Experience"} with quantified impact metrics. Your live ATS score updated automatically.`,
-        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        persona,
-        modelUsed: "XYZ Optimizer",
-      },
-    ]);
-
-    triggerToast(`Applied bullet to ${expCompany || "Experience"}`);
-  };
+  }, [isOpen, pendingPatchToApply, resumeData, handleApplyChatPatch, onClearPendingPatch]);
 
   const askCopilotFromStudio = (prompt: string) => {
     setExternalPromptRequest({ id: Date.now(), prompt });

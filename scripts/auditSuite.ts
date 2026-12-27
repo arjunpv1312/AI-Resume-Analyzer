@@ -2028,6 +2028,10 @@ async function runSuite() {
     assert.ok(builderChromeSrc.includes('role="tablist"'), "Missing tablist role in ResumeBuilderChrome.tsx");
     assert.ok(builderChromeSrc.includes('aria-label="Select ATS layout preset"'), "Missing template preset aria-label in ResumeBuilderChrome.tsx");
     assert.ok(builderFallbacksSrc.includes("export function parseSelectedBulletKey("), "Missing parseSelectedBulletKey helper in resumeBuilderFallbacks.ts");
+    assert.ok(resumeBuilderSrc.includes("useResumeBuilderActions("), "Missing useResumeBuilderActions hook in ResumeBuilderModal.tsx");
+    const builderActionsSrc = fs.readFileSync(path.join(repoRoot, "src/hooks/useResumeBuilderActions.ts"), "utf-8");
+    assert.ok(builderActionsSrc.includes("URL.revokeObjectURL("), "Missing blob URL revocation in useResumeBuilderActions.ts");
+    assert.ok(builderActionsSrc.includes("clearTimeout("), "Missing timer cleanup in useResumeBuilderActions.ts");
 
     const linkedinModalSrc = fs.readFileSync(path.join(repoRoot, "src/components/LinkedInVerificationModal.tsx"), "utf-8");
     const linkedinSectionsSrc = fs.readFileSync(path.join(repoRoot, "src/components/LinkedInVerificationSections.tsx"), "utf-8");
