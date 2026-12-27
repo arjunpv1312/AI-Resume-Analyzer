@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, Notebook, XCircle } from "lucide-react";
-import { Document, Page, pdfjs } from "react-pdf";
+import { Check, Notebook } from "lucide-react";
+import { pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import { GlassCard } from "./ScorecardPrimitives";
@@ -20,6 +20,7 @@ import {
 } from "../utils/pdfAnnotationHelpers";
 import { PdfAnnotatorToolbar } from "./PdfAnnotatorToolbar";
 import { PdfAnnotatorSidebar } from "./PdfAnnotatorSidebar";
+import { PdfAnnotatorPageCanvas } from "./PdfAnnotatorPageCanvas";
 
 export type { StickyNoteData, HighlightData };
 export { STICKY_COLOR_CONFIG };
@@ -285,225 +286,22 @@ export function PdfAnnotatorPanel({
 
         <div className="flex flex-col xl:flex-row w-full gap-4 items-start">
           <div className="w-full flex-grow space-y-3">
-            <div className="bg-zinc-100 dark:bg-zinc-950/60 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 w-full overflow-auto flex justify-center document-preview-container max-h-[600px] relative">
-              <div
-                id="pdf-page-container"
-                className={`relative ${
-                  annotationMode === "sticky"
-                    ? "cursor-crosshair"
-                    : "cursor-text"
-                }`}
-                onMouseUp={(e) => {
-                  if (annotationMode !== "highlight") return;
-                  const target = e.target as HTMLElement;
-                  if (
-                    target.closest(".sticky-note") ||
-                    target.closest(".pdf-highlight")
-                  )
-                    return;
-                  const selection = window.getSelection();
-                  if (!selection || selection.isCollapsed) return;
-                  const range = selection.getRangeAt(0);
-                  const rects = Array.from(range.getClientRects());
-                  if (rects.length === 0) return;
-                  const container = e.currentTarget.getBoundingClientRect();
-                  setHighlights((prev) => [
-                    ...prev,
-                    {
-                      id: `hl_${Date.now()}`,
-                      rects: rects.map((r) => ({
-                        top: r.top - container.top,
-                        left: r.left - container.left,
-                        width: r.width,
-                        height: r.height,
-                      })),
-                      color: highlightColor,
-                      pageNumber,
-                    },
-                  ]);
-                  selection.removeAllRanges();
-                }}
-                onClick={(e) => {
-                  if (annotationMode !== "sticky") return;
-                  const target = e.target as HTMLElement;
-                  if (
-                    target.closest(".sticky-note") ||
-                    target.closest(".pdf-highlight")
-                  )
-                    return;
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  setStickyNotes((prev) => [
-                    ...prev,
-                    {
-                      id: `note_${Date.now()}`,
-                      x: e.clientX - rect.left,
-                      y: e.clientY - rect.top,
-                      text: "",
-                      isOpen: true,
-                      pageNumber,
-                      color: defaultStickyColor,
-                    },
-                  ]);
-                }}
-              >
-                <Document
-                  file={file}
-                  onLoadSuccess={({ numPages: n }) => {
-                    setNumPages(n);
-                    setPageNumber(1);
-                  }}
-                  loading={
-                    <div className="p-12 text-zinc-500 text-xs font-bold uppercase tracking-widest">
-                      Loading Document...
-                    </div>
-                  }
-                  error={
-                    <div className="p-8 text-rose-500 text-xs font-bold flex items-center gap-2">
-                      <AlertCircle className="h-4 w-4" /> Failed to load PDF
-                      preview
-                    </div>
-                  }
-                >
-                  <Page
-                    pageNumber={pageNumber}
-                    width={1000}
-                    scale={pdfScale}
-                    renderTextLayer={true}
-                    renderAnnotationLayer={true}
-                    className="shadow-2xl !bg-transparent mx-auto"
-                  />
-                </Document>
-
-                {highlights
-                  .filter(
-                    (h) =>
-                      h.pageNumber === pageNumber &&
-                      visibleHighlightColors.includes(h.color)
-                  )
-                  .map((hl, hlIdx) => (
-                    <div
-                      key={`hl-${hl.id}-${hlIdx}`}
-                      className="absolute inset-0 pointer-events-none z-10"
-                    >
-                      {hl.rects.map((r, i) => (
-                        <div
-                          key={`hl-rect-${hl.id}-${i}`}
-                          className="absolute mix-blend-multiply pdf-highlight pointer-events-auto cursor-pointer"
-                          style={{
-                            top: r.top,
-                            left: r.left,
-                            width: r.width,
-                            height: r.height,
-                            backgroundColor: hl.color,
-                          }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setHighlights((prev) =>
-                              prev.filter((h) => h.id !== hl.id)
-                            );
-                          }}
-                          title="Click to remove highlight"
-                        />
-                      ))}
-                    </div>
-                  ))}
-
-                {visibleStickyNotes &&
-                  stickyNotes
-                    .filter((n) => n.pageNumber === pageNumber)
-                    .map((note, noteIdx) => {
-                      const colorKey =
-                        note.color && STICKY_COLOR_CONFIG[note.color]
-                          ? note.color
-                          : "yellow";
-                      const conf = STICKY_COLOR_CONFIG[colorKey];
-                      return (
-                        <div
-                          key={`note-${note.id}-${noteIdx}`}
-                          className={`sticky-note absolute z-50 rounded-xl ${conf.bodyBg} shadow-2xl border ${conf.borderColor} overflow-hidden`}
-                          style={{ left: note.x, top: note.y, width: 220 }}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div
-                            className={`flex justify-between items-center ${conf.headerBg} p-2 cursor-pointer`}
-                            onClick={() =>
-                              setStickyNotes((notes) =>
-                                notes.map((n) =>
-                                  n.id === note.id
-                                    ? { ...n, isOpen: !n.isOpen }
-                                    : n
-                                )
-                              )
-                            }
-                          >
-                            <span className="text-[10px] font-black uppercase tracking-wider">
-                              {conf.label}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Remove ${conf.label} sticky note`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setStickyNotes((notes) =>
-                                  notes.filter((n) => n.id !== note.id)
-                                );
-                              }}
-                              className="cursor-pointer"
-                            >
-                              <XCircle className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          {note.isOpen && (
-                            <div className="p-2.5 space-y-2">
-                              <textarea
-                                autoFocus
-                                aria-label={`${conf.label} sticky note text`}
-                                className={`w-full h-20 bg-transparent resize-none outline-none ${conf.textColor} text-xs ${conf.placeholderColor}`}
-                                placeholder={`Type ${conf.label.toLowerCase()} note...`}
-                                value={note.text}
-                                onChange={(e) =>
-                                  setStickyNotes((notes) =>
-                                    notes.map((n) =>
-                                      n.id === note.id
-                                        ? { ...n, text: e.target.value }
-                                        : n
-                                    )
-                                  )
-                                }
-                              />
-                              <div className="flex items-center justify-end gap-1 pt-1 border-t border-black/10">
-                                {Object.entries(STICKY_COLOR_CONFIG).map(
-                                  ([ckey, cval]) => (
-                                    <button
-                                      key={ckey}
-                                      type="button"
-                                      aria-label={`Change note color to ${cval.label}`}
-                                      onClick={() =>
-                                        setStickyNotes((notes) =>
-                                          notes.map((n) =>
-                                            n.id === note.id
-                                              ? { ...n, color: ckey }
-                                              : n
-                                          )
-                                        )
-                                      }
-                                      className={`w-3.5 h-3.5 rounded-full border border-black/20 cursor-pointer ${
-                                        colorKey === ckey
-                                          ? "scale-125 ring-1 ring-black/40"
-                                          : "opacity-60"
-                                      }`}
-                                      style={{ backgroundColor: cval.dotColor }}
-                                    />
-                                  )
-                                )}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-              </div>
-            </div>
+            <PdfAnnotatorPageCanvas
+              file={file}
+              pageNumber={pageNumber}
+              pdfScale={pdfScale}
+              annotationMode={annotationMode}
+              defaultStickyColor={defaultStickyColor}
+              highlightColor={highlightColor}
+              visibleStickyNotes={visibleStickyNotes}
+              visibleHighlightColors={visibleHighlightColors}
+              highlights={highlights}
+              stickyNotes={stickyNotes}
+              setNumPages={setNumPages}
+              setPageNumber={setPageNumber}
+              setHighlights={setHighlights}
+              setStickyNotes={setStickyNotes}
+            />
 
             <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 text-left space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-zinc-950 dark:text-white">
