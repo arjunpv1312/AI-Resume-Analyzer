@@ -860,6 +860,16 @@ async function runSuite() {
     for (const ip of publicIps) {
       assert.equal(isPublicRoutableIp(ip), true, `Public IP was rejected: ${ip}`);
     }
+
+    const repoRoot = process.cwd();
+    const ssrfGuardSrc = fs.readFileSync(path.join(repoRoot, "server/ssrfGuard.ts"), "utf-8");
+    const ssrfChecksSrc = fs.readFileSync(path.join(repoRoot, "server/ssrfUrlAndIpChecks.ts"), "utf-8");
+    assert.ok(ssrfGuardSrc.includes('from "./ssrfUrlAndIpChecks"'), "ssrfGuard.ts must import/re-export from ssrfUrlAndIpChecks.ts");
+    assert.ok(ssrfGuardSrc.includes('redirect: "error"'), "ssrfGuard.ts must block outbound redirects");
+    assert.ok(ssrfChecksSrc.includes("export function isPublicRoutableIp("), "Missing isPublicRoutableIp export");
+    assert.ok(ssrfChecksSrc.includes("export function isBlockedHostnameSyntax("), "Missing isBlockedHostnameSyntax export");
+    assert.ok(ssrfChecksSrc.includes("export function parseSafePublicProfileUrl("), "Missing parseSafePublicProfileUrl export");
+    assert.ok(ssrfChecksSrc.includes("export function validateSafeGroundingUri("), "Missing validateSafeGroundingUri export");
   });
 
   await testCase("SSRF/DNS_Rebinding", "verifyPublicUrlWithDns rejects multi-record private/metadata DNS responses & fails closed on DNS errors", async () => {
