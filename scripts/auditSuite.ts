@@ -48,6 +48,15 @@ import {
 } from "../server/securityMiddleware";
 import { runCareerMonteCarloSimulation } from "../src/utils/monteCarloClient";
 import { toSafeExternalHref } from "../src/utils/safeUrl";
+import {
+  computeLinkedInVerification,
+  computeTrendStats,
+  formatVerificationReport,
+  getTrustTierLabel,
+  normalizeTrustWeights as normalizeClientTrustWeights,
+  buildFiveAuditTrendData,
+  DEFAULT_PAST_AUDITS,
+} from "../src/utils/linkedinTrustEngine";
 import { Document, Packer, Paragraph } from "docx";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import {
@@ -2485,6 +2494,91 @@ async function runSuite() {
     assert.ok(!merged.missingSkills.includes("Terraform"));
     assert.deepEqual(merged.atsAnalysis.jobKeywordsMissing, ["Docker"]);
     assert.equal(merged.atsMetadata?.rawText, "TypeScript Terraform Kubernetes");
+  });
+
+  await testCase("Unit/LinkedInTrustEngine", "linkedinTrustEngine guards non-finite weights, trend stats, and scoring invariants across split modules", () => {
+    const repoRoot = process.cwd();
+    const engineSrc = fs.readFileSync(path.join(repoRoot, "src/utils/linkedinTrustEngine.ts"), "utf-8");
+    assert.ok(
+      engineSrc.includes('from "./linkedinTrustTypesAndStorage"'),
+      "linkedinTrustEngine.ts must re-export from linkedinTrustTypesAndStorage.ts"
+    );
+
+    const poisonedNorm = normalizeClientTrustWeights({
+      endorsements: Number.NaN,
+      workHistory: Number.POSITIVE_INFINITY,
+      education: -10,
+      identityRole: 0,
+    });
+    assert.deepEqual(poisonedNorm, {
+      endorsements: 25,
+      workHistory: 25,
+      education: 25,
+      identityRole: 25,
+      rawSum: 0,
+    });
+
+    const validNorm = normalizeClientTrustWeights({
+      endorsements: 20,
+      workHistory: 40,
+      education: 20,
+      identityRole: 20,
+    });
+    assert.equal(
+      validNorm.endorsements + validNorm.workHistory + validNorm.education + validNorm.identityRole,
+      100
+    );
+    assert.equal(getTrustTierLabel(Number.NaN), "LinkedIn Missing");
+    assert.equal(getTrustTierLabel(92), "Verified High Credibility");
+
+    const candidateInfo = {
+      candidateName: "Alex Rivera",
+      targetRole: "Staff Backend Engineer",
+      skills: ["TypeScript", "Node.js", "AWS", "Kubernetes"],
+      timeline: [{ role: "Staff Engineer", company: "Acme Corp", duration: "2021-2025" }],
+    };
+
+    const missingResult = computeLinkedInVerification({
+      linkedinUrl: "   ",
+      profileText: "",
+      resumeText: "",
+      candidateInfo,
+      weights: { endorsements: 20, workHistory: 40, education: 20, identityRole: 20 },
+      normalizedWeights: validNorm,
+    });
+    assert.equal(missingResult.isMissing, true);
+    assert.equal(missingResult.compositeTrustScore, null);
+    assert.equal(missingResult.trustFactors.length, 0);
+
+    const fullResult = computeLinkedInVerification({
+      linkedinUrl: "https://www.linkedin.com/in/alex-rivera",
+      profileText: "Staff Backend Engineer at Acme Corp. Built TypeScript, Node.js, AWS, Kubernetes systems. B.S. Computer Science.",
+      resumeText: "Staff Engineer Acme Corp",
+      candidateInfo,
+      weights: { endorsements: 20, workHistory: 40, education: 20, identityRole: 20 },
+      normalizedWeights: validNorm,
+    });
+    assert.equal(fullResult.isMissing, false);
+    assert.ok(fullResult.compositeTrustScore !== null && fullResult.compositeTrustScore >= 80 && fullResult.compositeTrustScore <= 100);
+    assert.equal(fullResult.trustFactors.length, 4);
+    assert.equal(fullResult.auditChecks.length, 5);
+
+    const trend = buildFiveAuditTrendData(DEFAULT_PAST_AUDITS, fullResult);
+    assert.equal(trend.length, 5);
+    const stats = computeTrendStats(
+      [...trend, { ...DEFAULT_PAST_AUDITS[0], id: "nan", credibilityScore: Number.NaN }],
+      fullResult.compositeTrustScore
+    );
+    assert.ok(Number.isFinite(stats.avgScore) && Number.isFinite(stats.netChange) && Number.isFinite(stats.peakScore));
+
+    const report = formatVerificationReport({
+      candidateInfo,
+      linkedinUrl: "https://www.linkedin.com/in/alex-rivera",
+      verificationResult: fullResult,
+      fiveAuditTrendData: trend,
+    });
+    assert.ok(report.includes("Alex Rivera"));
+    assert.ok(report.includes("LAST 5 VERIFICATION AUDITS TREND"));
   });
 
   await testCase("Security/SafeExternalFetch", "safeExternalFetch and readBoundedResponseJson enforce DNS preflight, host allowlist, redirect blocking, byte caps, and timeouts", async () => {
