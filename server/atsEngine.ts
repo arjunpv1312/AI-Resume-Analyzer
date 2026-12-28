@@ -35,12 +35,14 @@ import {
   buildSimulationTrace,
 } from "./atsBulletAnalyzer";
 import {
-  evaluateContactAndSectionChecks,
-  evaluateImpactAndLanguageChecks,
   evaluateKeywordAlignmentCheck,
   evaluateOcrAndFilenameChecks,
-  evaluateTimelineCheck,
 } from "./atsRuleChecks";
+import {
+  evaluateContactAndSectionChecks,
+  evaluateImpactAndLanguageChecks,
+  evaluateTimelineCheck,
+} from "./atsStructureAndImpactChecks";
 
 export {
   type ModelCalibrationConfig,
