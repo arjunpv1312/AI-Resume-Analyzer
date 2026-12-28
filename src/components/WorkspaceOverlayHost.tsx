@@ -1,9 +1,11 @@
-import React, { lazy, Suspense, useEffect } from "react";
+import React, { Suspense, useEffect } from "react";
 import { Bot, Wand2, X } from "lucide-react";
 import { PanelErrorBoundary } from "./AppErrorBoundary";
 import { LazyPanelFallback } from "./WorkspaceTabsSection";
+import { WorkspaceLinkedInModals } from "./WorkspaceLinkedInModals";
 import type { AnalysisHistoryItem } from "./SessionHistoryDrawer";
 import type { AtsResumeData } from "../utils/docxExport";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
 import type {
   AnalysisResult,
   AtsChatMessage,
@@ -13,45 +15,29 @@ import type {
   EngineTraceEntry,
 } from "../types";
 
-const ConnectLinkedInModal = lazy(() =>
-  import("./ConnectLinkedInModal").then((m) => ({ default: m.ConnectLinkedInModal }))
-);
-const LinkedInVerificationModal = lazy(() =>
-  import("./LinkedInVerificationModal").then((m) => ({
-    default: m.LinkedInVerificationModal,
+const PdfExportPreviewModal = lazyWithRetry(() =>
+  import("./PdfExportPreviewModal").then((m) => ({
+    default: m.PdfExportPreviewModal,
   }))
 );
-const HistoryComparisonModal = lazy(() =>
-  import("./HistoryComparisonModal").then((m) => ({ default: m.HistoryComparisonModal }))
-);
-const ShareTrustScoreModal = lazy(() =>
-  import("./ShareTrustScoreModal").then((m) => ({ default: m.ShareTrustScoreModal }))
-);
-const TrustScoreWalkthroughTooltip = lazy(() =>
-  import("./TrustScoreWalkthroughTooltip").then((m) => ({
-    default: m.TrustScoreWalkthroughTooltip,
+const SessionHistoryDrawer = lazyWithRetry(() =>
+  import("./SessionHistoryDrawer").then((m) => ({
+    default: m.SessionHistoryDrawer,
   }))
 );
-const PdfExportPreviewModal = lazy(() =>
-  import("./PdfExportPreviewModal").then((m) => ({ default: m.PdfExportPreviewModal }))
-);
-const MissingKeywordHelper = lazy(() =>
-  import("./MissingKeywordHelper").then((m) => ({ default: m.MissingKeywordHelper }))
-);
-const SessionHistoryDrawer = lazy(() =>
-  import("./SessionHistoryDrawer").then((m) => ({ default: m.SessionHistoryDrawer }))
-);
-const AtsCopilotChat = lazy(() =>
+const AtsCopilotChat = lazyWithRetry(() =>
   import("./AtsCopilotChat").then((m) => ({ default: m.AtsCopilotChat }))
 );
-const ResumeBuilderModal = lazy(() =>
+const ResumeBuilderModal = lazyWithRetry(() =>
   import("./ResumeBuilderModal").then((m) => ({ default: m.ResumeBuilderModal }))
 );
-const EngineTraceDrawer = lazy(() =>
+const EngineTraceDrawer = lazyWithRetry(() =>
   import("./EngineTraceDrawer").then((m) => ({ default: m.EngineTraceDrawer }))
 );
-const FullReportPrintView = lazy(() =>
-  import("./FullReportPrintView").then((m) => ({ default: m.FullReportPrintView }))
+const FullReportPrintView = lazyWithRetry(() =>
+  import("./FullReportPrintView").then((m) => ({
+    default: m.FullReportPrintView,
+  }))
 );
 
 export interface WorkspaceOverlayHostProps {
@@ -119,7 +105,9 @@ export interface WorkspaceOverlayHostProps {
   onSetSharedChatModelMode: React.Dispatch<React.SetStateAction<AtsChatModelMode>>;
   onClearPendingPatch: () => void;
   onApplyPatchFromDrawer: (patch: AtsResumePatch, messageId: string) => void;
-  onApplyBatchPatchesFromDrawer: (entries: { messageId: string; patch: AtsResumePatch }[]) => Promise<void> | void;
+  onApplyBatchPatchesFromDrawer: (
+    entries: { messageId: string; patch: AtsResumePatch }[]
+  ) => Promise<void> | void;
   onUndoBatchFromDrawer: () => void;
   onLinkedInVerificationComplete: (score: number, report?: any) => void;
   onLinkedInSave: (newUrl: string, newData?: string, verifiedScore?: number) => void;
@@ -225,98 +213,39 @@ export const WorkspaceOverlayHost: React.FC<WorkspaceOverlayHostProps> = ({
 
   return (
     <>
-      {/* Connect LinkedIn Profile Modal */}
-      {isConnectLinkedInModalOpen && (
-        <Suspense fallback={null}>
-          <ConnectLinkedInModal
-            key="connect-linkedin-modal"
-            isOpen={isConnectLinkedInModalOpen}
-            onClose={onCloseConnectLinkedInModal}
-            linkedinUrl={linkedinUrl}
-            linkedinData={linkedinData}
-            resumeContext={resumeContextText}
-            resumeData={result}
-            initialTrustScore={linkedInTrustScore}
-            onOpenWalkthrough={() => {
-              onCloseConnectLinkedInModal();
-              setTimeout(() => {
-                onOpenTrustScoreWalkthrough();
-              }, 300);
-            }}
-            onVerificationComplete={onLinkedInVerificationComplete}
-            onSave={onLinkedInSave}
-            onDisconnect={onLinkedInDisconnect}
-          />
-        </Suspense>
-      )}
+      <WorkspaceLinkedInModals
+        result={result}
+        resumeContextText={resumeContextText}
+        candidateName={candidateName}
+        linkedinUrl={linkedinUrl}
+        linkedinData={linkedinData}
+        linkedInTrustScore={linkedInTrustScore}
+        linkedInTrustReport={linkedInTrustReport}
+        history={history}
+        compareIds={compareIds}
+        isConnectLinkedInModalOpen={isConnectLinkedInModalOpen}
+        isLinkedInVerificationModalOpen={isLinkedInVerificationModalOpen}
+        isComparisonModalOpen={isComparisonModalOpen}
+        isShareTrustScoreOpen={isShareTrustScoreOpen}
+        isTrustScoreWalkthroughOpen={isTrustScoreWalkthroughOpen}
+        selectedMissingKeyword={selectedMissingKeyword}
+        keywordHelperAnchor={keywordHelperAnchor}
+        onCloseConnectLinkedInModal={onCloseConnectLinkedInModal}
+        onCloseLinkedInVerificationModal={onCloseLinkedInVerificationModal}
+        onCloseComparisonModal={onCloseComparisonModal}
+        onCloseShareTrustScore={onCloseShareTrustScore}
+        onOpenShareTrustScore={onOpenShareTrustScore}
+        onCloseTrustScoreWalkthrough={onCloseTrustScoreWalkthrough}
+        onOpenTrustScoreWalkthrough={onOpenTrustScoreWalkthrough}
+        onClearMissingKeyword={onClearMissingKeyword}
+        onOpenBuilderForSkill={onOpenBuilderForSkill}
+        onRestoreHistoryVersion={onRestoreHistoryVersion}
+        onLinkedInVerificationComplete={onLinkedInVerificationComplete}
+        onLinkedInSave={onLinkedInSave}
+        onLinkedInDisconnect={onLinkedInDisconnect}
+        onSaveVerifiedLinkedInData={onSaveVerifiedLinkedInData}
+      />
 
-      {/* LinkedIn Live Verification & Real-Time Trust Score Modal */}
-      {isLinkedInVerificationModalOpen && (
-        <Suspense fallback={null}>
-          <LinkedInVerificationModal
-            key="linkedin-verification-modal"
-            isOpen={isLinkedInVerificationModalOpen}
-            onClose={onCloseLinkedInVerificationModal}
-            resumeData={result}
-            resumeText={resumeContextText}
-            initialLinkedinUrl={linkedinUrl}
-            initialLinkedinData={linkedinData}
-            onSaveVerifiedData={onSaveVerifiedLinkedInData}
-          />
-        </Suspense>
-      )}
-
-      {/* Side-by-Side Version Comparison Modal */}
-      {isComparisonModalOpen && (
-        <Suspense fallback={null}>
-          <HistoryComparisonModal
-            key="history-comparison-modal"
-            isOpen={isComparisonModalOpen}
-            onClose={onCloseComparisonModal}
-            history={history}
-            initialCompareIds={compareIds}
-            onLoadVersion={(item) => {
-              onRestoreHistoryVersion(item as AnalysisHistoryItem);
-              onCloseComparisonModal();
-            }}
-          />
-        </Suspense>
-      )}
-
-      {/* Share Verified Trust Score Social Media Graphic Modal */}
-      {isShareTrustScoreOpen && (
-        <Suspense fallback={null}>
-          <ShareTrustScoreModal
-            key="share-trust-score-modal"
-            isOpen={isShareTrustScoreOpen}
-            onClose={onCloseShareTrustScore}
-            credibilityScore={linkedInTrustScore}
-            credibilityTier={linkedInTrustReport?.credibilityTier}
-            linkedinUrl={linkedinUrl}
-            candidateName={candidateName}
-            targetRole={result?.careerPath?.topRole || "Senior Technology Leader"}
-            trustFactors={linkedInTrustReport?.trustFactors}
-          />
-        </Suspense>
-      )}
-
-      {/* Interactive Tooltip & Tutorial Walkthrough for Share my Trust Score */}
-      {isTrustScoreWalkthroughOpen && (
-        <Suspense fallback={null}>
-          <TrustScoreWalkthroughTooltip
-            key="trust-score-walkthrough-tooltip"
-            isOpen={isTrustScoreWalkthroughOpen}
-            onClose={onCloseTrustScoreWalkthrough}
-            onOpenShareModal={onOpenShareTrustScore}
-            credibilityScore={linkedInTrustScore}
-            credibilityTier={linkedInTrustReport?.credibilityTier}
-            candidateName={candidateName}
-            targetRole={result?.careerPath?.topRole || "Executive Leadership"}
-          />
-        </Suspense>
-      )}
-
-      {/* PDF Export Preview & Interactive Section Filter Modal */}
       {isPdfPreviewOpen && (
         <PanelErrorBoundary compact title="PDF Export Preview">
           <Suspense fallback={null}>
@@ -334,51 +263,30 @@ export const WorkspaceOverlayHost: React.FC<WorkspaceOverlayHostProps> = ({
         </PanelErrorBoundary>
       )}
 
-      {/* Floating Missing Keyword Sentence Placement Helper */}
-      {selectedMissingKeyword && (
-        <Suspense fallback={null}>
-          <MissingKeywordHelper
-            key="missing-keyword-helper"
-            keyword={selectedMissingKeyword}
-            targetRole={result?.targetRole || "Software Engineer"}
-            foundSkills={result?.foundSkills || []}
-            existingOptimization={result?.atsAnalysis?.keywordOptimizations?.find(
-              (o) => o.keyword.toLowerCase() === selectedMissingKeyword?.toLowerCase()
-            )}
-            anchorPosition={keywordHelperAnchor}
-            onClose={onClearMissingKeyword}
-            onOpenResumeBuilder={(kw) => {
-              onOpenBuilderForSkill(kw);
-              onClearMissingKeyword();
-            }}
-          />
-        </Suspense>
-      )}
-
-      {/* Session History Archive Slide-Over Drawer */}
       {isHistoryOpen && (
-        <Suspense fallback={null}>
-          <SessionHistoryDrawer
-            isOpen={isHistoryOpen}
-            onClose={onCloseHistory}
-            hasActiveResult={Boolean(result)}
-            history={history}
-            compareIds={compareIds}
-            editingVersionId={editingVersionId}
-            editVersionName={editVersionName}
-            onSetEditingVersionId={onSetEditingVersionId}
-            onSetEditVersionName={onSetEditVersionName}
-            onRenameItem={onRenameHistoryItem}
-            onTakeSnapshot={onTakeSnapshot}
-            onRestoreVersion={onRestoreHistoryVersion}
-            onToggleCompare={onToggleCompare}
-            onDeleteItem={onDeleteHistoryItem}
-            onOpenComparisonModal={onOpenComparisonModal}
-          />
-        </Suspense>
+        <PanelErrorBoundary compact title="Session History Drawer">
+          <Suspense fallback={null}>
+            <SessionHistoryDrawer
+              isOpen={isHistoryOpen}
+              onClose={onCloseHistory}
+              hasActiveResult={Boolean(result)}
+              history={history}
+              compareIds={compareIds}
+              editingVersionId={editingVersionId}
+              editVersionName={editVersionName}
+              onSetEditingVersionId={onSetEditingVersionId}
+              onSetEditVersionName={onSetEditVersionName}
+              onRenameItem={onRenameHistoryItem}
+              onTakeSnapshot={onTakeSnapshot}
+              onRestoreVersion={onRestoreHistoryVersion}
+              onToggleCompare={onToggleCompare}
+              onDeleteItem={onDeleteHistoryItem}
+              onOpenComparisonModal={onOpenComparisonModal}
+            />
+          </Suspense>
+        </PanelErrorBoundary>
       )}
 
-      {/* Floating ATS Gap Copilot Trigger & Synchronized Slide-Over Drawer */}
       {result && !isResumeBuilderOpen && (
         <>
           <button
@@ -425,41 +333,42 @@ export const WorkspaceOverlayHost: React.FC<WorkspaceOverlayHostProps> = ({
                 </button>
               </div>
               <div className="flex-1 min-h-0">
-                <Suspense fallback={<LazyPanelFallback />}>
-                  <AtsCopilotChat
-                    compact
-                    messages={sharedChatMessages}
-                    onMessagesChange={onSetSharedChatMessages}
-                    persona={sharedChatPersona}
-                    onPersonaChange={onSetSharedChatPersona}
-                    modelMode={sharedChatModelMode}
-                    onModelModeChange={onSetSharedChatModelMode}
-                    resumeText={
-                      result?.atsMetadata?.rawText ||
-                      result?.resumeRewriteDraft ||
-                      result?.summary ||
-                      result?.executiveSummary ||
-                      ""
-                    }
-                    jobDescription={jobDescription}
-                    analysisResult={result}
-                    currentResumeData={sharedResumeData}
-                    onApplyPatch={onApplyPatchFromDrawer}
-                    onApplyAllPatches={onApplyBatchPatchesFromDrawer}
-                    isBatchApplying={isBatchApplyingPatches}
-                    onUndoLastPatch={onUndoBatchFromDrawer}
-                    canUndo={canUndoBatchPatch}
-                    onOpenBuilder={onOpenResumeBuilderFromCopilot}
-                    externalPromptRequest={copilotExternalPrompt}
-                  />
-                </Suspense>
+                <PanelErrorBoundary compact title="ATS Gap Copilot">
+                  <Suspense fallback={<LazyPanelFallback />}>
+                    <AtsCopilotChat
+                      compact
+                      messages={sharedChatMessages}
+                      onMessagesChange={onSetSharedChatMessages}
+                      persona={sharedChatPersona}
+                      onPersonaChange={onSetSharedChatPersona}
+                      modelMode={sharedChatModelMode}
+                      onModelModeChange={onSetSharedChatModelMode}
+                      resumeText={
+                        result?.atsMetadata?.rawText ||
+                        result?.resumeRewriteDraft ||
+                        result?.summary ||
+                        result?.executiveSummary ||
+                        ""
+                      }
+                      jobDescription={jobDescription}
+                      analysisResult={result}
+                      currentResumeData={sharedResumeData}
+                      onApplyPatch={onApplyPatchFromDrawer}
+                      onApplyAllPatches={onApplyBatchPatchesFromDrawer}
+                      isBatchApplying={isBatchApplyingPatches}
+                      onUndoLastPatch={onUndoBatchFromDrawer}
+                      canUndo={canUndoBatchPatch}
+                      onOpenBuilder={onOpenResumeBuilderFromCopilot}
+                      externalPromptRequest={copilotExternalPrompt}
+                    />
+                  </Suspense>
+                </PanelErrorBoundary>
               </div>
             </div>
           )}
         </>
       )}
 
-      {/* Interactive ATS Resume Generator & AI Coach Modal */}
       {isResumeBuilderOpen && (
         <PanelErrorBoundary compact title="ATS Resume Studio">
           <Suspense fallback={null}>
@@ -485,20 +394,20 @@ export const WorkspaceOverlayHost: React.FC<WorkspaceOverlayHostProps> = ({
         </PanelErrorBoundary>
       )}
 
-      {/* Collapsible Analysis Engine Trace Log Drawer */}
       {isTraceDrawerOpen && (
-        <Suspense fallback={null}>
-          <EngineTraceDrawer
-            isOpen={isTraceDrawerOpen}
-            onClose={onCloseTraceDrawer}
-            serverTraces={result?.futureIntelligence?.engineTrace || []}
-            clientTraces={clientTraces}
-            attestationDigest={result?.futureIntelligence?.attestation?.attestationDigest}
-          />
-        </Suspense>
+        <PanelErrorBoundary compact title="Engine Trace Drawer">
+          <Suspense fallback={null}>
+            <EngineTraceDrawer
+              isOpen={isTraceDrawerOpen}
+              onClose={onCloseTraceDrawer}
+              serverTraces={result?.futureIntelligence?.engineTrace || []}
+              clientTraces={clientTraces}
+              attestationDigest={result?.futureIntelligence?.attestation?.attestationDigest}
+            />
+          </Suspense>
+        </PanelErrorBoundary>
       )}
 
-      {/* Printable Report Component for PDF Export */}
       {result && (
         <Suspense fallback={null}>
           <FullReportPrintView ref={fullReportPrintRef} result={result} />
