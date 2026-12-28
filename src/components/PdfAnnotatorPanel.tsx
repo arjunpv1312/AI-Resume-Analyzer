@@ -238,7 +238,7 @@ export function PdfAnnotatorPanel({
     Object.values(pageSummaries).some((s) => Boolean(s?.trim()));
 
   return (
-    <div className="mt-8 flex justify-center" id="pdf-viewer-container">
+    <div className="flex justify-center" id="pdf-viewer-container">
       <GlassCard className="w-full relative flex flex-col items-center">
         <PdfAnnotatorToolbar
           result={result}

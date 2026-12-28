@@ -1,9 +1,11 @@
-import React, { lazy, Suspense } from "react";
+import React, { Suspense } from "react";
 import { AlertCircle, ArrowRight, Loader2, RefreshCw, ShieldCheck, X, Zap } from "lucide-react";
+import { PanelErrorBoundary } from "./AppErrorBoundary";
 import { LandingJobDescriptionCard, LandingResumeInputCard } from "./LandingInputPanels";
 import { LandingHowItWorksSection } from "./LandingTrustSections";
 import type { HighlightData, StickyNoteData } from "./PdfAnnotatorPanel";
 import type { AnalysisResult } from "../types";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
 import {
   SAMPLE_JOB_DESCRIPTION,
   SAMPLE_LINKEDIN_DATA,
@@ -11,7 +13,7 @@ import {
   createSampleResumeFile,
 } from "../data/sampleResume";
 
-const PdfAnnotatorPanel = lazy(() =>
+const PdfAnnotatorPanel = lazyWithRetry(() =>
   import("./PdfAnnotatorPanel").then((m) => ({ default: m.PdfAnnotatorPanel }))
 );
 
@@ -223,19 +225,23 @@ export const LandingWorkspace: React.FC<LandingWorkspaceProps> = ({
       </div>
 
       {file && file.type === "application/pdf" && (
-        <Suspense fallback={<LazyPanelFallback />}>
-          <PdfAnnotatorPanel
-            file={file}
-            result={result}
-            stickyNotes={stickyNotes}
-            setStickyNotes={setStickyNotes}
-            highlights={highlights}
-            setHighlights={setHighlights}
-            pageSummaries={pageSummaries}
-            setPageSummaries={setPageSummaries}
-            onTakeSnapshot={onTakeSnapshot}
-          />
-        </Suspense>
+        <div className="mt-8">
+          <PanelErrorBoundary compact title="PDF Preview & Annotator">
+            <Suspense fallback={<LazyPanelFallback />}>
+              <PdfAnnotatorPanel
+                file={file}
+                result={result}
+                stickyNotes={stickyNotes}
+                setStickyNotes={setStickyNotes}
+                highlights={highlights}
+                setHighlights={setHighlights}
+                pageSummaries={pageSummaries}
+                setPageSummaries={setPageSummaries}
+                onTakeSnapshot={onTakeSnapshot}
+              />
+            </Suspense>
+          </PanelErrorBoundary>
+        </div>
       )}
 
       <div className="mt-16 text-center">

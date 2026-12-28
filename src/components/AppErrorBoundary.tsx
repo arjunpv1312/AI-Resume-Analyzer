@@ -1,5 +1,6 @@
 import React from "react";
 import { AlertTriangle, RefreshCcw, RotateCcw } from "lucide-react";
+import { isDynamicImportError } from "../utils/lazyWithRetry";
 import { clearSessionStorageKeys } from "../utils/sessionPrivacy";
 
 interface AppErrorBoundaryProps {
@@ -39,7 +40,17 @@ export class AppErrorBoundary extends React.Component<
   }
 
   handleRetry = () => {
+    if (isDynamicImportError(this.state.errorMessage) && typeof window !== "undefined") {
+      window.location.reload();
+      return;
+    }
     this.setState({ hasError: false, errorMessage: "" });
+  };
+
+  handleReload = () => {
+    if (typeof window !== "undefined") {
+      window.location.reload();
+    }
   };
 
   handleHardReset = () => {
@@ -55,6 +66,8 @@ export class AppErrorBoundary extends React.Component<
       return this.props.children;
     }
 
+    const isChunkLoadError = isDynamicImportError(this.state.errorMessage);
+
     if (this.props.compact) {
       return (
         <div className="p-6 rounded-2xl border border-rose-300 dark:border-rose-800/60 bg-white dark:bg-[#111116] text-zinc-950 dark:text-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -67,17 +80,19 @@ export class AppErrorBoundary extends React.Component<
                 {this.props.fallbackTitle || this.props.title || "Section encountered a rendering issue"}
               </h4>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 line-clamp-2">
-                {this.state.errorMessage || "Click Retry View to recover this panel."}
+                {isChunkLoadError
+                  ? "This panel updated while the tab was open. Reload to load the latest version."
+                  : this.state.errorMessage || "Click Retry View to recover this panel."}
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={this.handleRetry}
+            onClick={isChunkLoadError ? this.handleReload : this.handleRetry}
             className="px-3.5 py-2 rounded-lg bg-zinc-100 dark:bg-[#16161d] hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-950 dark:text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
             <RefreshCcw className="w-3.5 h-3.5 text-violet-700 dark:text-violet-400" />
-            <span>Retry View</span>
+            <span>{isChunkLoadError ? "Reload App" : "Retry View"}</span>
           </button>
         </div>
       );
@@ -111,7 +126,7 @@ export class AppErrorBoundary extends React.Component<
               className="px-4 py-2.5 rounded-xl bg-violet-700 hover:bg-violet-600 text-white text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
             >
               <RefreshCcw className="w-3.5 h-3.5" />
-              <span>Retry Rendering</span>
+              <span>{isChunkLoadError ? "Reload App" : "Retry Rendering"}</span>
             </button>
             <button
               type="button"
