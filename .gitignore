@@ -32,6 +32,10 @@ client_secret*.json
 # Debug and temporary scratch scripts
 debug-*.txt
 test-key*
+test-*.mjs
+test-*.cjs
+test-generate.mjs
+test-list.mjs
 temp_*
 scratch.*
 bun.lock
