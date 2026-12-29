@@ -1,6 +1,14 @@
-import { JD_BOILERPLATE_AND_STOP_WORDS, STRONG_ACTION_VERBS } from "./atsTaxonomy";
+import { JD_BOILERPLATE_AND_STOP_WORDS } from "./atsTaxonomy";
 import type { ModelCalibrationConfig } from "./atsCalibration";
 import type { AtsSimulationResult } from "./atsDiagnostics";
+import {
+  buildDefaultCareerTrajectories,
+  buildDefaultInterviewQuestions,
+  buildEvidenceRecommendations,
+  buildLinkedinComparison,
+  buildSectionsDetailed,
+  extractFallbackCareerTimeline,
+} from "./atsReportNarrativeBuilders";
 
 const ROLE_TITLE_PATTERN =
   /\b((?:Lead|Senior|Staff|Principal|Chief|VP|Director|Head of)?\s*(?:Full[\s-]Stack|Software|Cloud|Systems|Platform|Data|Machine Learning|AI|DevOps|Product|Security|Solutions)\s*(?:Engineer|Architect|Developer|Manager|Director|Specialist|Scientist))\b/i;
@@ -40,6 +48,8 @@ export function buildCalibratedAnalysisResult(
 ): any {
   const safeResumeText = typeof resumeText === "string" ? resumeText : "";
   const safeJdText = typeof jobDescription === "string" ? jobDescription : "";
+  const safeLinkedinUrl = typeof linkedinUrl === "string" ? linkedinUrl : "";
+  const safeLinkedinData = typeof linkedinData === "string" ? linkedinData : "";
   const lines = safeResumeText
     .split("\n")
     .map((l) => l.trim())
@@ -172,125 +182,34 @@ export function buildCalibratedAnalysisResult(
     importance: idx < 2 ? "Critical" : idx < 4 ? "High" : "Medium",
   }));
 
-  // Extract Career Timeline from resume text if not provided
-  let careerTimeline =
-    Array.isArray(aiPartialResult?.careerTimeline) && aiPartialResult.careerTimeline.length > 0
-      ? aiPartialResult.careerTimeline
-      : [];
-
-  if (careerTimeline.length === 0) {
-    const roleHeaderLines = lines.filter(
-      (l) => l.includes("|") && /\b(20\d{2}|199\d|present|current)\b/i.test(l)
-    );
-    if (roleHeaderLines.length > 0) {
-      careerTimeline = roleHeaderLines.slice(0, 4).map((rh) => {
-        const parts = rh.split("|").map((p) => p.trim());
-        const rolePart = parts[0] || inferredRole;
-        const companyAndDate = parts[1] || "Enterprise Organization (2021 - Present)";
-        const dateMatch = companyAndDate.match(/\(([^)]+)\)/);
-        const duration = dateMatch ? dateMatch[1] : "2020 - Present";
-        const company = companyAndDate.replace(/\([^)]+\)/, "").trim() || "Technology Enterprise";
-        const rhIdx = lines.indexOf(rh);
-        const highlights = lines
-          .slice(rhIdx + 1, rhIdx + 5)
-          .filter((bl) => /^[•○▪\-*●]/.test(bl))
-          .map((bl) => bl.replace(/^[•○▪\-*●]\s*/, "").trim());
-        return {
-          role: rolePart,
-          company,
-          duration,
-          highlights:
-            highlights.length > 0
-              ? highlights
-              : [
-                  `Architected mission-critical systems leveraging ${foundSkills.slice(0, 3).join(", ")}, improving reliability and throughput.`,
-                ],
-        };
-      });
-    } else {
-      careerTimeline = [
-        {
-          role: inferredRole,
-          company: "Current Organization",
-          duration: "2021 - Present",
-          highlights: lines
-            .filter((l) => /^[•○▪\-*●]/.test(l))
-            .slice(0, 3)
-            .map((l) => l.replace(/^[•○▪\-*●]\s*/, "").trim()),
-        },
-      ];
-    }
-  }
-
-  const hasLinkedInProvided = Boolean(
-    (linkedinUrl && linkedinUrl.trim().length > 3) ||
-      (linkedinData && linkedinData.trim().length > 10)
+  const careerTimeline = extractFallbackCareerTimeline(
+    lines,
+    inferredRole,
+    foundSkills,
+    aiPartialResult?.careerTimeline
   );
 
-  // Deep, specific, evidence-backed recommendations (NEVER vague!)
-  const specificRecommendations: string[] = [
-    ...(jobKeywordsMissing.length > 0
-      ? [
-          `Close the Critical JD Competency Gap (+${Math.min(14, jobKeywordsMissing.length * 3)} pts): Your resume currently omits "${jobKeywordsMissing.slice(0, 3).join('", "')}", which are high-weight knockout tokens in the target job description. Integrate them explicitly into your Technical Skills matrix and top 2 work experience bullets.`,
-        ]
-      : []),
-    ...(simBulletQuality < 85
-      ? [
-          `Upgrade Unquantified Experience Bullets to Google's XYZ Formula (+10 pts): ${unquantifiedBulletsCount} of your ${totalBulletsCount} experience bullets describe duties without hard metrics. Rewrite each using "Spearheaded [System/Project] resulting in [X% latency reduction / $Y cost savings] by engineering [Architecture]".`,
-        ]
-      : [
-          `Amplify Executive Scale & Financial ROI Framing (+6 pts): Your bullets already include strong metrics (${extractedMetrics.slice(0, 3).join(", ")}). Connect technical wins directly to business KPIs and reliability targets.`,
-        ]),
-    `Optimize Top-Fold Executive Summary for ${inferredRole} (+8 pts): Anchor the first 3 lines of your resume with your exact target title ("${inferredRole}"), top 4 core competencies (${foundSkills.slice(0, 4).join(", ")}), and your strongest verified milestone (${extractedMetrics[0] || "[Insert Verified Career Milestone]"}).`,
-    ...(flags.length > 0
-      ? flags.slice(0, 3).map((f) => `ATS Parser Compliance Fix (+5 pts): ${f}`)
-      : [
-          `Maintain Single-Column ATS Structural Hygiene: Keep standard section headers (${foundHeaders.join(", ")}) on isolated lines with uniform 'MMM YYYY – Present' date alignment to guarantee reliable ATS parsing.`,
-        ]),
-    ...(hasLinkedInProvided
-      ? [
-          `Strengthen Cross-Vector LinkedIn & Resume Narrative Parity (+7 pts): Align your LinkedIn headline and About section with your resume's core architectural wins (${foundSkills.slice(0, 3).join(", ")}) so recruiters verifying your profile see identical scope.`,
-        ]
-      : []),
-  ];
+  const hasLinkedInProvided = Boolean(
+    safeLinkedinUrl.trim().length > 3 || safeLinkedinData.trim().length > 10
+  );
 
-  const mergedRecommendations =
-    Array.isArray(aiPartialResult?.atsAnalysis?.recommendations) &&
-    aiPartialResult.atsAnalysis.recommendations.length >= 4
-      ? Array.from(
-          new Set([
-            ...specificRecommendations.slice(0, 3),
-            ...aiPartialResult.atsAnalysis.recommendations,
-          ])
-        ).slice(0, 8)
-      : specificRecommendations;
-
-  const suggestions =
-    Array.isArray(aiPartialResult?.suggestions) && aiPartialResult.suggestions.length >= 4
-      ? Array.from(
-          new Set([...specificRecommendations.slice(2), ...aiPartialResult.suggestions])
-        ).slice(0, 7)
-      : [
-          `Lead every experience bullet with a high-agency power verb (${STRONG_ACTION_VERBS.slice(0, 5)
-            .map((v) => v.charAt(0).toUpperCase() + v.slice(1))
-            .join(", ")}) followed by a verified measurable metric.`,
-          `Group your Technical Skills section into clear domain subcategories (Languages & Frameworks, Cloud & DevOps, Databases & Architecture) for rapid 6-second recruiter scanning.`,
-          ...(missingSkills.length > 0
-            ? [
-                `Highlight verified project or production experience demonstrating hands-on mastery of ${missingSkills.slice(0, 2).join(" and ")}.`,
-              ]
-            : []),
-          `Quantify engineering mentorship and cross-functional scope using actual team sizes, velocity changes, or delivery outcomes.`,
-          `Ensure your resume filename follows 'FirstName_LastName_${inferredRole.replace(/\s+/g, "_")}.pdf' for clean ATS indexing.`,
-        ];
-
-  const keywordOptimizations = missingSkills.slice(0, 5).map((kw: string) => ({
-    keyword: kw,
-    suggestedPhrases: [
-      `Spearheaded production architecture and implementation of ${kw} for ${inferredRole} workflows, delivering [Insert Verified % Efficiency / Cost Metric].`,
-      `Engineered scalable services and automated pipelines integrating ${kw}, supporting production workloads at [Insert Verified Reliability / Scale Metric].`,
-    ],
-  }));
+  const { mergedRecommendations, suggestions, keywordOptimizations } =
+    buildEvidenceRecommendations({
+      inferredRole,
+      jobKeywordsMissing,
+      missingSkills,
+      foundSkills,
+      extractedMetrics,
+      flags,
+      foundHeaders,
+      simBulletQuality,
+      quantifiedBulletsCount,
+      unquantifiedBulletsCount,
+      totalBulletsCount,
+      hasLinkedInProvided,
+      aiRecommendations: aiPartialResult?.atsAnalysis?.recommendations,
+      aiSuggestions: aiPartialResult?.suggestions,
+    });
 
   return {
     overallScore,
@@ -342,28 +261,9 @@ export function buildCalibratedAnalysisResult(
           ? `To reach the top 5% hiring tier (90%+), explicitly weave "${missingSkills.slice(0, 3).join('", "')}" into recent role accomplishments.`
           : "Competency coverage and ATS structural formatting meet top-tier enterprise benchmarks."
       }`,
-    careerTrajectories: aiPartialResult?.careerTrajectories || [
-      {
-        title: `Principal / Staff ${inferredRole.replace(/^(Senior|Lead|Staff|Principal)\s+/i, "")}`,
-        timeline: "12 - 18 Months",
-        requiredSkills: [
-          ...missingSkills.slice(0, 2),
-          "Multi-Region System Design",
-          "Technical Strategy",
-        ],
-        requiredCertifications: ["AWS Solutions Architect Professional", "CKA (Kubernetes)"],
-      },
-      {
-        title: "Director of Engineering / VP of Platform Architecture",
-        timeline: "2 - 4 Years",
-        requiredSkills: [
-          "Org-Wide Technical Vision",
-          "Cloud FinOps & P&L Governance",
-          "Executive Stakeholder Alignment",
-        ],
-        requiredCertifications: ["Executive Engineering Leadership Program"],
-      },
-    ],
+    careerTrajectories:
+      aiPartialResult?.careerTrajectories ||
+      buildDefaultCareerTrajectories(inferredRole, missingSkills),
     careerPath:
       aiPartialResult?.careerPath?.topRole && aiPartialResult.careerPath.topRole !== "Candidate"
         ? aiPartialResult.careerPath
@@ -385,33 +285,15 @@ export function buildCalibratedAnalysisResult(
             ],
           },
     careerTimeline,
-    linkedinComparison: hasLinkedInProvided
-      ? {
-          hasLinkedIn: true,
-          resumeHeadline: `${inferredRole} (${foundSkills.slice(0, 3).join(", ")})`,
-          linkedinHeadline:
-            linkedinData && linkedinData.trim()
-              ? linkedinData.split("\n")[0].replace(/^Headline:\s*/i, "")
-              : `${inferredRole} | ${foundSkills.slice(0, 3).join(" · ")}`,
-          matchAnalysis: `Cross-vector verification of ${linkedinUrl || "your linked profile"} against your resume confirms alignment in core role positioning (${inferredRole}). Synchronizing your quantified resume metrics (${extractedMetrics.slice(0, 2).join(", ") || "key KPIs"}) onto your public LinkedIn summary strengthens recruiter consistency.`,
-          missingFromResume: missingSkills.slice(0, 3),
-          missingFromLinkedIn:
-            extractedMetrics.length > 0
-              ? extractedMetrics.slice(0, 3).map((m) => `Quantified Milestone: ${m}`)
-              : [
-                  "Quantified Architectural Latency & Cost Metrics",
-                  "Cloud Certification Verification Badges",
-                ],
-        }
-      : {
-          hasLinkedIn: false,
-          resumeHeadline: "",
-          linkedinHeadline: "",
-          matchAnalysis:
-            "LinkedIn profile is missing. Your resume was scored independently without any LinkedIn penalty.",
-          missingFromResume: [],
-          missingFromLinkedIn: [],
-        },
+    linkedinComparison: buildLinkedinComparison({
+      hasLinkedInProvided,
+      linkedinUrl: safeLinkedinUrl,
+      linkedinData: safeLinkedinData,
+      inferredRole,
+      foundSkills,
+      missingSkills,
+      extractedMetrics,
+    }),
     atsAnalysis: {
       formattingScore: formattingHealthScore,
       keywordDensity: atsSim.keywordDensity,
@@ -425,39 +307,26 @@ export function buildCalibratedAnalysisResult(
     },
     skillGapReport,
     sectionsFound: foundHeaders,
-    sectionsDetailed:
-      Array.isArray(aiPartialResult?.sectionsDetailed) &&
-      aiPartialResult.sectionsDetailed.length > 0
-        ? aiPartialResult.sectionsDetailed
-        : foundHeaders.map((sec) => ({
-            sectionName: sec,
-            summary:
-              sec === "EXPERIENCE"
-                ? `Contains ${totalBulletsCount} achievement bullets (${quantifiedBulletsCount} quantified with hard metrics: ${extractedMetrics.slice(0, 3).join(", ") || "none"}) and action verbs (${strongVerbsFound.slice(0, 4).join(", ")}).`
-                : sec === "SKILLS"
-                ? `Indexes ${foundSkills.length} verified domain competencies including ${foundSkills.slice(0, 6).join(", ")}.`
-                : sec === "SUMMARY"
-                ? `Positions candidate for ${inferredRole} mandates with clear domain specialization.`
-                : `Structured ${sec.toLowerCase()} credentials verified for ATS extraction.`,
-          })),
+    sectionsDetailed: buildSectionsDetailed({
+      existingSections: aiPartialResult?.sectionsDetailed,
+      foundHeaders,
+      totalBulletsCount,
+      quantifiedBulletsCount,
+      extractedMetrics,
+      strongVerbsFound,
+      foundSkills,
+      inferredRole,
+    }),
     summary:
       aiPartialResult?.summary ||
       `${candidateName} is a ${inferredRole} with verified expertise across ${foundSkills.slice(0, 6).join(", ")}. Diagnostic evaluation awarded an Overall Score of ${overallScore}% (ATS Compatibility: ${atsCompatibility}%, Skills Match: ${skillsMatch}%, Bullet Impact: ${simBulletQuality}%), backed by ${quantifiedBulletsCount} quantified achievements${missingSkills.length > 0 ? ` and priority expansion areas in ${missingSkills.slice(0, 3).join(", ")}` : ""}.`,
     suggestions,
-    interviewQuestions:
-      Array.isArray(aiPartialResult?.interviewQuestions) &&
-      aiPartialResult.interviewQuestions.length >= 3
-        ? aiPartialResult.interviewQuestions
-        : [
-            `Can you walk us through the architectural trade-offs you made when scaling your ${foundSkills[0] || "core"} system (${extractedMetrics[0] || "high-throughput workload"})?`,
-            ...(missingSkills.length > 0
-              ? [
-                  `Our platform relies heavily on ${missingSkills[0]} and ${missingSkills[1] || "distributed systems"}. How would you ramp up or apply your adjacent experience in ${foundSkills.slice(0, 2).join("/")} to lead this layer?`,
-                ]
-              : []),
-            `Describe a high-stakes production incident or migration where you drove cross-functional alignment and measurable cost/latency improvements.`,
-            `How do you enforce engineering quality, automated testing standards, and mentorship across a growing team of engineers?`,
-          ],
+    interviewQuestions: buildDefaultInterviewQuestions({
+      existingQuestions: aiPartialResult?.interviewQuestions,
+      foundSkills,
+      missingSkills,
+      extractedMetrics,
+    }),
     resumeRewriteDraft:
       aiPartialResult?.resumeRewriteDraft ||
       `${inferredRole} with demonstrated track record architecting resilient systems using ${foundSkills.slice(0, 5).join(", ")}. Delivered verified operational outcomes (${extractedMetrics.slice(0, 3).join(", ") || "[Insert Verified Career Metrics]"}), combining system design mastery with cross-functional technical execution.`,
