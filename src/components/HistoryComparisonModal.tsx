@@ -8,14 +8,17 @@ import {
   BarChart2,
 } from "lucide-react";
 import {
-  calculateScoreImprovement,
-  clampComparisonScore,
   extractDraftBullets,
   HistoryComparisonColumns,
   HistoryContentDiffSection,
   HistoryScoreMetricsGrid,
-  type ComparisonMetric,
 } from "./HistoryComparisonSections";
+import {
+  buildComparisonMetrics,
+  buildComparisonReportText,
+  computeVersionDiffHighlights,
+} from "./historyComparisonUtils";
+import { HistoryVersionSelectorsBar } from "./HistoryVersionSelectorsBar";
 
 export interface AnalysisResult {
   overallScore: number;
@@ -118,97 +121,16 @@ export const HistoryComparisonModal: React.FC<HistoryComparisonModalProps> = ({
 
   if (!isOpen) return null;
 
-  const fmt1 = clampComparisonScore(
-    item1?.result?.atsAnalysis?.formattingScore ?? item1?.result?.formattingHealthScore,
-    70
-  );
-  const fmt2 = clampComparisonScore(
-    item2?.result?.atsAnalysis?.formattingScore ?? item2?.result?.formattingHealthScore,
-    70
-  );
-  const bpq1 = clampComparisonScore(item1?.result?.atsAnalysis?.bulletPointQualityScore, 70);
-  const bpq2 = clampComparisonScore(item2?.result?.atsAnalysis?.bulletPointQualityScore, 70);
-
-  const metrics: ComparisonMetric[] =
-    item1 && item2
-      ? [
-          {
-            label: "Overall Match Score",
-            v1: clampComparisonScore(item1.result.overallScore),
-            v2: clampComparisonScore(item2.result.overallScore),
-            ...calculateScoreImprovement(item1.result.overallScore, item2.result.overallScore),
-            color: "from-violet-700 to-purple-600",
-          },
-          {
-            label: "ATS Compatibility",
-            v1: clampComparisonScore(item1.result.atsCompatibility),
-            v2: clampComparisonScore(item2.result.atsCompatibility),
-            ...calculateScoreImprovement(
-              item1.result.atsCompatibility,
-              item2.result.atsCompatibility
-            ),
-            color: "from-violet-600 to-purple-500",
-          },
-          {
-            label: "Skills Vector Match",
-            v1: clampComparisonScore(item1.result.skillsMatch),
-            v2: clampComparisonScore(item2.result.skillsMatch),
-            ...calculateScoreImprovement(item1.result.skillsMatch, item2.result.skillsMatch),
-            color: "from-purple-700 to-violet-500",
-          },
-          {
-            label: "Formatting Health",
-            v1: fmt1,
-            v2: fmt2,
-            ...calculateScoreImprovement(fmt1, fmt2),
-            color: "from-zinc-800 to-violet-600 dark:from-violet-500 dark:to-purple-400",
-          },
-          {
-            label: "Bullet Quality",
-            v1: bpq1,
-            v2: bpq2,
-            ...calculateScoreImprovement(bpq1, bpq2),
-            color: "from-purple-600 to-rose-500",
-          },
-        ]
-      : [];
-
-  const skills1 = new Set<string>(item1?.result?.foundSkills || []);
-  const skills2 = new Set<string>(item2?.result?.foundSkills || []);
-  const newlyAddedSkills = Array.from(skills2).filter((s) => !skills1.has(s));
-
-  const missing1: string[] =
-    item1?.result?.atsAnalysis?.jobKeywordsMissing || item1?.result?.missingSkills || [];
-  const missing2Set = new Set<string>(
-    (item2?.result?.atsAnalysis?.jobKeywordsMissing || item2?.result?.missingSkills || []).map(
-      (k: string) => k.toLowerCase()
-    )
-  );
-  const resolvedMissingKeywords = missing1.filter(
-    (k: string) => !missing2Set.has(k.toLowerCase())
-  );
+  const metrics = buildComparisonMetrics(item1, item2);
+  const { newlyAddedSkills, resolvedMissingKeywords } =
+    computeVersionDiffHighlights(item1, item2);
 
   const bullets1 = extractDraftBullets(item1);
   const bullets2 = extractDraftBullets(item2);
 
   const handleCopySummary = () => {
     if (!item1 || !item2) return;
-    const ovDelta = calculateScoreImprovement(item1.result.overallScore, item2.result.overallScore);
-    const atsDelta = calculateScoreImprovement(
-      item1.result.atsCompatibility,
-      item2.result.atsCompatibility
-    );
-    const skDelta = calculateScoreImprovement(item1.result.skillsMatch, item2.result.skillsMatch);
-    const text = `RESUME VERSION COMPARISON REPORT:
-Baseline (${item1.versionName || item1.fileName}): Overall ${clampComparisonScore(item1.result.overallScore)}%, ATS ${clampComparisonScore(item1.result.atsCompatibility)}%, Skills ${clampComparisonScore(item1.result.skillsMatch)}%
-Optimized (${item2.versionName || item2.fileName}): Overall ${clampComparisonScore(item2.result.overallScore)}%, ATS ${clampComparisonScore(item2.result.atsCompatibility)}%, Skills ${clampComparisonScore(item2.result.skillsMatch)}%
-
-IMPROVEMENT DELTA:
-• Overall Score: ${ovDelta.pts >= 0 ? "+" : ""}${ovDelta.pts} pts (${ovDelta.pct}% change)
-• ATS Compatibility: ${atsDelta.pts >= 0 ? "+" : ""}${atsDelta.pts} pts (${atsDelta.pct}% change)
-• Skills Match: ${skDelta.pts >= 0 ? "+" : ""}${skDelta.pts} pts (${skDelta.pct}% change)
-• Newly Added Skills: ${newlyAddedSkills.join(", ") || "None"}
-`;
+    const text = buildComparisonReportText(item1, item2, newlyAddedSkills);
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(text).catch(() => {});
     }
@@ -296,77 +218,17 @@ IMPROVEMENT DELTA:
         {/* Content Area */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {/* Version Selectors Bar */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-2xl bg-zinc-50 dark:bg-[#09090b] border border-zinc-200 dark:border-zinc-800">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-extrabold uppercase tracking-widest text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-zinc-400" />
-                  Baseline Version (Earlier)
-                </span>
-                {item1 && onLoadVersion && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onLoadVersion(item1);
-                      onClose();
-                    }}
-                    className="text-[10px] text-violet-700 dark:text-violet-400 hover:underline font-bold transition-colors cursor-pointer"
-                  >
-                    Load into Dashboard →
-                  </button>
-                )}
-              </div>
-              <select
-                aria-label="Select baseline resume version"
-                value={v1Id}
-                onChange={(e) => setV1Id(e.target.value)}
-                className="w-full bg-white dark:bg-[#111116] border border-zinc-300 dark:border-zinc-700 rounded-xl p-2.5 text-xs text-zinc-950 dark:text-white outline-none focus:border-violet-600"
-              >
-                {history.map((h, idx) => (
-                  <option key={`v1-opt-${h.id || idx}-${idx}`} value={h.id}>
-                    {h.versionName || `Version ${idx + 1}`} ({h.fileName}) -{" "}
-                    {new Date(h.date).toLocaleDateString()} [Score:{" "}
-                    {clampComparisonScore(h.result.overallScore)}%]
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-extrabold uppercase tracking-widest text-violet-700 dark:text-violet-400 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-violet-600 dark:bg-violet-400" />
-                  Optimized Version (Comparison Target)
-                </span>
-                {item2 && onLoadVersion && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onLoadVersion(item2);
-                      onClose();
-                    }}
-                    className="text-[10px] text-violet-700 dark:text-violet-400 hover:underline font-bold transition-colors cursor-pointer"
-                  >
-                    Load into Dashboard →
-                  </button>
-                )}
-              </div>
-              <select
-                aria-label="Select target resume version"
-                value={v2Id}
-                onChange={(e) => setV2Id(e.target.value)}
-                className="w-full bg-white dark:bg-[#111116] border border-violet-300 dark:border-violet-700/70 rounded-xl p-2.5 text-xs text-zinc-950 dark:text-white outline-none focus:border-violet-600"
-              >
-                {history.map((h, idx) => (
-                  <option key={`v2-opt-${h.id || idx}-${idx}`} value={h.id}>
-                    {h.versionName || `Version ${idx + 1}`} ({h.fileName}) -{" "}
-                    {new Date(h.date).toLocaleDateString()} [Score:{" "}
-                    {clampComparisonScore(h.result.overallScore)}%]
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+          <HistoryVersionSelectorsBar
+            history={history}
+            v1Id={v1Id}
+            v2Id={v2Id}
+            item1={item1}
+            item2={item2}
+            onChangeV1={setV1Id}
+            onChangeV2={setV2Id}
+            onLoadVersion={onLoadVersion}
+            onClose={onClose}
+          />
 
           <HistoryScoreMetricsGrid metrics={metrics} />
 
