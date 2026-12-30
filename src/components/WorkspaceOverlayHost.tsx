@@ -3,23 +3,12 @@ import { Bot, Wand2, X } from "lucide-react";
 import { PanelErrorBoundary } from "./AppErrorBoundary";
 import { LazyPanelFallback } from "./WorkspaceTabsSection";
 import { WorkspaceLinkedInModals } from "./WorkspaceLinkedInModals";
-import type { AnalysisHistoryItem } from "./SessionHistoryDrawer";
-import type { AtsResumeData } from "../utils/docxExport";
+import { WorkspaceStudioOverlays } from "./WorkspaceStudioOverlays";
+import type { WorkspaceOverlayHostProps } from "./workspaceOverlayTypes";
 import { lazyWithRetry } from "../utils/lazyWithRetry";
-import type {
-  AnalysisResult,
-  AtsChatMessage,
-  AtsChatModelMode,
-  AtsChatPersona,
-  AtsResumePatch,
-  EngineTraceEntry,
-} from "../types";
 
-const PdfExportPreviewModal = lazyWithRetry(() =>
-  import("./PdfExportPreviewModal").then((m) => ({
-    default: m.PdfExportPreviewModal,
-  }))
-);
+export type { WorkspaceOverlayHostProps } from "./workspaceOverlayTypes";
+
 const SessionHistoryDrawer = lazyWithRetry(() =>
   import("./SessionHistoryDrawer").then((m) => ({
     default: m.SessionHistoryDrawer,
@@ -28,92 +17,6 @@ const SessionHistoryDrawer = lazyWithRetry(() =>
 const AtsCopilotChat = lazyWithRetry(() =>
   import("./AtsCopilotChat").then((m) => ({ default: m.AtsCopilotChat }))
 );
-const ResumeBuilderModal = lazyWithRetry(() =>
-  import("./ResumeBuilderModal").then((m) => ({ default: m.ResumeBuilderModal }))
-);
-const EngineTraceDrawer = lazyWithRetry(() =>
-  import("./EngineTraceDrawer").then((m) => ({ default: m.EngineTraceDrawer }))
-);
-const FullReportPrintView = lazyWithRetry(() =>
-  import("./FullReportPrintView").then((m) => ({
-    default: m.FullReportPrintView,
-  }))
-);
-
-export interface WorkspaceOverlayHostProps {
-  result: AnalysisResult | null;
-  file: File | null;
-  jobDescription: string;
-  linkedinUrl: string;
-  linkedinData: string;
-  linkedInTrustScore: number | null;
-  linkedInTrustReport: any | null;
-  history: AnalysisHistoryItem[];
-  compareIds: string[];
-  editingVersionId: string | null;
-  editVersionName: string;
-  isHistoryOpen: boolean;
-  isConnectLinkedInModalOpen: boolean;
-  isLinkedInVerificationModalOpen: boolean;
-  isComparisonModalOpen: boolean;
-  isShareTrustScoreOpen: boolean;
-  isTrustScoreWalkthroughOpen: boolean;
-  isPdfPreviewOpen: boolean;
-  selectedMissingKeyword: string | null;
-  keywordHelperAnchor: { top: number; left: number } | null;
-  isResumeBuilderOpen: boolean;
-  isCopilotDrawerOpen: boolean;
-  isTraceDrawerOpen: boolean;
-  selectedSkillToFrame: string | null;
-  sharedResumeData: AtsResumeData | null;
-  sharedChatMessages: AtsChatMessage[];
-  sharedChatPersona: AtsChatPersona;
-  sharedChatModelMode: AtsChatModelMode;
-  pendingPatchToApply: { patch: AtsResumePatch; messageId: string } | null;
-  copilotExternalPrompt: { id: number; prompt: string } | null;
-  isBatchApplyingPatches: boolean;
-  canUndoBatchPatch: boolean;
-  clientTraces: EngineTraceEntry[];
-  fullReportPrintRef: React.RefObject<HTMLDivElement | null>;
-  onCloseConnectLinkedInModal: () => void;
-  onCloseLinkedInVerificationModal: () => void;
-  onCloseComparisonModal: () => void;
-  onCloseShareTrustScore: () => void;
-  onOpenShareTrustScore: () => void;
-  onCloseTrustScoreWalkthrough: () => void;
-  onOpenTrustScoreWalkthrough: () => void;
-  onClosePdfPreview: () => void;
-  onClearMissingKeyword: () => void;
-  onOpenBuilderForSkill: (skillName: string) => void;
-  onCloseHistory: () => void;
-  onSetEditingVersionId: (id: string | null) => void;
-  onSetEditVersionName: (name: string) => void;
-  onRenameHistoryItem: (id: string, name: string) => void;
-  onTakeSnapshot: () => void;
-  onRestoreHistoryVersion: (item: AnalysisHistoryItem) => void;
-  onToggleCompare: (id: string, e: React.MouseEvent) => void;
-  onDeleteHistoryItem: (id: string, e: React.MouseEvent) => void;
-  onOpenComparisonModal: () => void;
-  onToggleCopilotDrawer: () => void;
-  onCloseCopilotDrawer: () => void;
-  onCloseResumeBuilder: () => void;
-  onOpenResumeBuilderFromCopilot: () => void;
-  onCloseTraceDrawer: () => void;
-  onSetSharedResumeData: React.Dispatch<React.SetStateAction<AtsResumeData | null>>;
-  onSetSharedChatMessages: React.Dispatch<React.SetStateAction<AtsChatMessage[]>>;
-  onSetSharedChatPersona: React.Dispatch<React.SetStateAction<AtsChatPersona>>;
-  onSetSharedChatModelMode: React.Dispatch<React.SetStateAction<AtsChatModelMode>>;
-  onClearPendingPatch: () => void;
-  onApplyPatchFromDrawer: (patch: AtsResumePatch, messageId: string) => void;
-  onApplyBatchPatchesFromDrawer: (
-    entries: { messageId: string; patch: AtsResumePatch }[]
-  ) => Promise<void> | void;
-  onUndoBatchFromDrawer: () => void;
-  onLinkedInVerificationComplete: (score: number, report?: any) => void;
-  onLinkedInSave: (newUrl: string, newData?: string, verifiedScore?: number) => void;
-  onLinkedInDisconnect: () => void;
-  onSaveVerifiedLinkedInData: (url: string, data: string, trustScore: number) => void;
-}
 
 export const WorkspaceOverlayHost: React.FC<WorkspaceOverlayHostProps> = ({
   result,
@@ -246,22 +149,34 @@ export const WorkspaceOverlayHost: React.FC<WorkspaceOverlayHostProps> = ({
         onSaveVerifiedLinkedInData={onSaveVerifiedLinkedInData}
       />
 
-      {isPdfPreviewOpen && (
-        <PanelErrorBoundary compact title="PDF Export Preview">
-          <Suspense fallback={null}>
-            <PdfExportPreviewModal
-              key="pdf-export-preview-modal"
-              isOpen={isPdfPreviewOpen}
-              onClose={onClosePdfPreview}
-              result={result}
-              fileName={file?.name}
-              linkedinUrl={linkedinUrl}
-              linkedInTrustScore={linkedInTrustScore}
-              candidateName={candidateName}
-            />
-          </Suspense>
-        </PanelErrorBoundary>
-      )}
+      <WorkspaceStudioOverlays
+        result={result}
+        fileName={file?.name}
+        jobDescription={jobDescription}
+        builderResumeText={builderResumeText}
+        candidateName={candidateName}
+        linkedinUrl={linkedinUrl}
+        linkedInTrustScore={linkedInTrustScore}
+        isPdfPreviewOpen={isPdfPreviewOpen}
+        isResumeBuilderOpen={isResumeBuilderOpen}
+        isTraceDrawerOpen={isTraceDrawerOpen}
+        selectedSkillToFrame={selectedSkillToFrame}
+        sharedResumeData={sharedResumeData}
+        sharedChatMessages={sharedChatMessages}
+        sharedChatPersona={sharedChatPersona}
+        sharedChatModelMode={sharedChatModelMode}
+        pendingPatchToApply={pendingPatchToApply}
+        clientTraces={clientTraces}
+        fullReportPrintRef={fullReportPrintRef}
+        onClosePdfPreview={onClosePdfPreview}
+        onCloseResumeBuilder={onCloseResumeBuilder}
+        onCloseTraceDrawer={onCloseTraceDrawer}
+        onSetSharedResumeData={onSetSharedResumeData}
+        onSetSharedChatMessages={onSetSharedChatMessages}
+        onSetSharedChatPersona={onSetSharedChatPersona}
+        onSetSharedChatModelMode={onSetSharedChatModelMode}
+        onClearPendingPatch={onClearPendingPatch}
+      />
 
       {isHistoryOpen && (
         <PanelErrorBoundary compact title="Session History Drawer">
@@ -367,51 +282,6 @@ export const WorkspaceOverlayHost: React.FC<WorkspaceOverlayHostProps> = ({
             </div>
           )}
         </>
-      )}
-
-      {isResumeBuilderOpen && (
-        <PanelErrorBoundary compact title="ATS Resume Studio">
-          <Suspense fallback={null}>
-            <ResumeBuilderModal
-              isOpen={isResumeBuilderOpen}
-              onClose={onCloseResumeBuilder}
-              rawResumeText={builderResumeText}
-              jobDescription={jobDescription}
-              analysisResult={result}
-              initialSkillToFrame={selectedSkillToFrame}
-              sharedResumeData={sharedResumeData}
-              onSharedResumeDataChange={onSetSharedResumeData}
-              sharedChatMessages={sharedChatMessages}
-              onSharedChatMessagesChange={onSetSharedChatMessages}
-              sharedPersona={sharedChatPersona}
-              onSharedPersonaChange={onSetSharedChatPersona}
-              sharedModelMode={sharedChatModelMode}
-              onSharedModelModeChange={onSetSharedChatModelMode}
-              pendingPatchToApply={pendingPatchToApply}
-              onClearPendingPatch={onClearPendingPatch}
-            />
-          </Suspense>
-        </PanelErrorBoundary>
-      )}
-
-      {isTraceDrawerOpen && (
-        <PanelErrorBoundary compact title="Engine Trace Drawer">
-          <Suspense fallback={null}>
-            <EngineTraceDrawer
-              isOpen={isTraceDrawerOpen}
-              onClose={onCloseTraceDrawer}
-              serverTraces={result?.futureIntelligence?.engineTrace || []}
-              clientTraces={clientTraces}
-              attestationDigest={result?.futureIntelligence?.attestation?.attestationDigest}
-            />
-          </Suspense>
-        </PanelErrorBoundary>
-      )}
-
-      {result && (
-        <Suspense fallback={null}>
-          <FullReportPrintView ref={fullReportPrintRef} result={result} />
-        </Suspense>
       )}
     </>
   );
