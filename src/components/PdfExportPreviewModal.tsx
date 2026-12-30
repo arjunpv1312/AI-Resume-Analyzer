@@ -1,19 +1,10 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useReactToPrint } from "react-to-print";
 import {
-  X,
   Printer,
-  FileText,
   CheckSquare,
   Square,
-  Wand2,
-  TrendingUp,
-  Target,
   Sliders,
-  ShieldCheck,
-  Briefcase,
-  GraduationCap,
-  CheckCircle2,
   Eye,
 } from "lucide-react";
 import {
@@ -29,6 +20,14 @@ import {
   buildPdfPreviewDocumentTitle,
   resolvePreviewFallbackData,
 } from "./PdfExportTemplateControls";
+import { PdfExportModalHeader } from "./PdfExportModalHeader";
+import {
+  DEFAULT_PDF_EXPORT_SECTIONS,
+  PDF_EXPORT_SECTION_META,
+  getCandidateInitials,
+  type PdfExportSectionKey,
+  type PdfExportSectionState,
+} from "./pdfExportSectionConfig";
 
 export type { ExportTemplate };
 
@@ -57,14 +56,9 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
   const [exportTemplate, setExportTemplate] = useState<ExportTemplate>(initialTemplate);
 
   // Toggle states for report sections
-  const [includeSummary, setIncludeSummary] = useState(true);
-  const [includeExperience, setIncludeExperience] = useState(true);
-  const [includeEducation, setIncludeEducation] = useState(true);
-  const [includeBenchmarks, setIncludeBenchmarks] = useState(true);
-  const [includeSkills, setIncludeSkills] = useState(true);
-  const [includeTrajectory, setIncludeTrajectory] = useState(true);
-  const [includeChecklist, setIncludeChecklist] = useState(true);
-  const [includeLinkedIn, setIncludeLinkedIn] = useState(true);
+  const [sections, setSections] = useState<PdfExportSectionState>(
+    DEFAULT_PDF_EXPORT_SECTIONS
+  );
 
   // Styling & Theme options
   const [reportTheme, setReportTheme] = useState<ReportAccentTheme>("violet");
@@ -102,35 +96,24 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
   const { experienceItems, educationItems, certificationItems } =
     resolvePreviewFallbackData(result);
 
-  const initials =
-    customName
-      .split(" ")
-      .map((p) => p[0])
-      .filter(Boolean)
-      .slice(0, 2)
-      .join("")
-      .toUpperCase() || "EM";
+  const initials = getCandidateInitials(customName);
+  const selectedCount = Object.values(sections).filter(Boolean).length;
 
-  const selectedCount = [
-    includeSummary,
-    includeExperience,
-    includeEducation,
-    includeBenchmarks,
-    includeSkills,
-    includeTrajectory,
-    includeChecklist,
-    includeLinkedIn,
-  ].filter(Boolean).length;
+  const toggleSection = (key: PdfExportSectionKey) => {
+    setSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const toggleAll = (enable: boolean) => {
-    setIncludeSummary(enable);
-    setIncludeExperience(enable);
-    setIncludeEducation(enable);
-    setIncludeBenchmarks(enable);
-    setIncludeSkills(enable);
-    setIncludeTrajectory(enable);
-    setIncludeChecklist(enable);
-    setIncludeLinkedIn(enable);
+    setSections({
+      summary: enable,
+      experience: enable,
+      education: enable,
+      benchmarks: enable,
+      skills: enable,
+      trajectory: enable,
+      checklist: enable,
+      linkedin: enable,
+    });
   };
 
   return (
@@ -146,40 +129,7 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
         className="max-w-6xl w-full h-[92vh] bg-white dark:bg-[#111116] border border-zinc-200 dark:border-zinc-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden text-zinc-900 dark:text-zinc-100"
       >
           {/* Header */}
-          <div className="px-6 py-4 bg-white dark:bg-[#111116] border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-2xl bg-violet-50 dark:bg-violet-950/60 border border-violet-200 dark:border-violet-800 flex items-center justify-center text-violet-700 dark:text-violet-400">
-                <Printer className="w-5 h-5" aria-hidden="true" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3
-                    id="pdf-export-preview-title"
-                    className="text-lg font-black font-display tracking-tight text-zinc-950 dark:text-white"
-                  >
-                    PDF Export Preview
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[10px] font-black uppercase tracking-wider border border-violet-200 dark:border-violet-800">
-                    Template & Section Filter
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-600 dark:text-zinc-400 font-medium">
-                  Select an export layout template and customize printable sections
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="h-9 w-9 rounded-xl bg-zinc-100 dark:bg-[#16161d] hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors flex items-center justify-center cursor-pointer"
-                aria-label="Close modal"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
+          <PdfExportModalHeader onClose={onClose} />
 
           {/* Modal Split View */}
           <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
@@ -262,99 +212,45 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                   </div>
 
                   <div className="space-y-2">
-                    {[
-                      {
-                        label: "1. Executive Summary",
-                        hint: "Holistic match summary & position thesis",
-                        checked: includeSummary,
-                        onToggle: () => setIncludeSummary(!includeSummary),
-                        Icon: FileText,
-                      },
-                      {
-                        label: "2. Professional Experience",
-                        hint: "Career history, quantified achievements & impact",
-                        checked: includeExperience,
-                        onToggle: () => setIncludeExperience(!includeExperience),
-                        Icon: Briefcase,
-                      },
-                      {
-                        label: "3. Education & Credentials",
-                        hint: "Academic degrees, institutions & certifications",
-                        checked: includeEducation,
-                        onToggle: () => setIncludeEducation(!includeEducation),
-                        Icon: GraduationCap,
-                      },
-                      {
-                        label: "4. Core Benchmarks & ATS Scores",
-                        hint: "Overall score, ATS parseability & metrics",
-                        checked: includeBenchmarks,
-                        onToggle: () => setIncludeBenchmarks(!includeBenchmarks),
-                        Icon: Target,
-                      },
-                      {
-                        label: "5. Skill Gap Analysis",
-                        hint: "Missing JD keywords & priority skills",
-                        checked: includeSkills,
-                        onToggle: () => setIncludeSkills(!includeSkills),
-                        Icon: Wand2,
-                      },
-                      {
-                        label: "6. Career Trajectory & Pivots",
-                        hint: "Target role match & alternative pivots",
-                        checked: includeTrajectory,
-                        onToggle: () => setIncludeTrajectory(!includeTrajectory),
-                        Icon: TrendingUp,
-                      },
-                      {
-                        label: "7. Optimization Checklist",
-                        hint: "Headline remedies & formatting plan",
-                        checked: includeChecklist,
-                        onToggle: () => setIncludeChecklist(!includeChecklist),
-                        Icon: CheckCircle2,
-                      },
-                      {
-                        label: "8. LinkedIn Credibility Audit",
-                        hint: "Cross-vector profile trust score",
-                        checked: includeLinkedIn,
-                        onToggle: () => setIncludeLinkedIn(!includeLinkedIn),
-                        Icon: ShieldCheck,
-                      },
-                    ].map(({ label, hint, checked, onToggle, Icon }) => (
-                      <button
-                        key={label}
-                        type="button"
-                        role="switch"
-                        aria-checked={checked}
-                        onClick={onToggle}
-                        className={`w-full text-left flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
-                          checked
-                            ? "bg-violet-50 dark:bg-violet-950/30 border-violet-300 dark:border-violet-800 text-violet-950 dark:text-violet-200"
-                            : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Icon
-                            className={`w-4 h-4 ${
-                              checked
-                                ? "text-violet-600 dark:text-violet-400"
-                                : "text-zinc-400 dark:text-zinc-600"
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <div>
-                            <span className="text-xs font-bold block">{label}</span>
-                            <span className="text-[10px] text-zinc-500 dark:text-zinc-400">
-                              {hint}
-                            </span>
+                    {PDF_EXPORT_SECTION_META.map(({ key, label, hint, Icon }) => {
+                      const checked = sections[key];
+                      return (
+                        <button
+                          key={label}
+                          type="button"
+                          role="switch"
+                          aria-checked={checked}
+                          onClick={() => toggleSection(key)}
+                          className={`w-full text-left flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer select-none ${
+                            checked
+                              ? "bg-violet-50 dark:bg-violet-950/30 border-violet-300 dark:border-violet-800 text-violet-950 dark:text-violet-200"
+                              : "bg-white dark:bg-[#111116] border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <Icon
+                              className={`w-4 h-4 ${
+                                checked
+                                  ? "text-violet-600 dark:text-violet-400"
+                                  : "text-zinc-400 dark:text-zinc-600"
+                              }`}
+                              aria-hidden="true"
+                            />
+                            <div>
+                              <span className="text-xs font-bold block">{label}</span>
+                              <span className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                                {hint}
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                        {checked ? (
-                          <CheckSquare className="w-4 h-4 text-violet-600 dark:text-violet-400" aria-hidden="true" />
-                        ) : (
-                          <Square className="w-4 h-4 text-zinc-400 dark:text-zinc-600" aria-hidden="true" />
-                        )}
-                      </button>
-                    ))}
+                          {checked ? (
+                            <CheckSquare className="w-4 h-4 text-violet-600 dark:text-violet-400" aria-hidden="true" />
+                          ) : (
+                            <Square className="w-4 h-4 text-zinc-400 dark:text-zinc-600" aria-hidden="true" />
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -409,14 +305,14 @@ export const PdfExportPreviewModal: React.FC<PdfExportPreviewModalProps> = ({
                   atsCompatibility={atsCompatibility}
                   skillsMatch={skillsMatch}
                   formattingScore={formattingScore}
-                  includeSummary={includeSummary}
-                  includeExperience={includeExperience}
-                  includeEducation={includeEducation}
-                  includeBenchmarks={includeBenchmarks}
-                  includeSkills={includeSkills}
-                  includeTrajectory={includeTrajectory}
-                  includeChecklist={includeChecklist}
-                  includeLinkedIn={includeLinkedIn}
+                  includeSummary={sections.summary}
+                  includeExperience={sections.experience}
+                  includeEducation={sections.education}
+                  includeBenchmarks={sections.benchmarks}
+                  includeSkills={sections.skills}
+                  includeTrajectory={sections.trajectory}
+                  includeChecklist={sections.checklist}
+                  includeLinkedIn={sections.linkedin}
                 />
               </div>
             </div>
