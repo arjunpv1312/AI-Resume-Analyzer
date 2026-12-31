@@ -1,17 +1,16 @@
 import { useState, useEffect, useRef } from "react";
 import {
-  apiFetchWithTimeout,
-  ApiRequestError,
-  extractApiErrorMessage,
-  parseApiErrorResponse,
-} from "../utils/apiError";
-import {
   DEMO_LINKEDIN_PROFILE_TEXT,
   DEMO_LINKEDIN_URL,
   isValidLinkedInProfileUrl,
   normalizeLinkedInUrl,
   type GranularStepKey,
 } from "../utils/linkedinConnectHelpers";
+import {
+  requestLinkedInProfileRetrieval,
+  requestLinkedInTrustVerification,
+  validateLinkedInInputUrl,
+} from "./connectLinkedInApi";
 
 interface UseConnectLinkedInFlowOptions {
   isOpen: boolean;
@@ -145,19 +144,14 @@ export function useConnectLinkedInFlow({
   };
 
   const handleRetrieveProfile = async () => {
-    const trimmed = url.trim();
-    if (!trimmed) {
-      setError(
-        "Please enter a LinkedIn profile URL or handle before retrieving data."
-      );
-      return;
-    }
-
-    const normalized = normalizeLinkedInUrl(trimmed);
-    if (!isValidLinkedInProfileUrl(normalized)) {
-      setError(
-        "Please provide a valid LinkedIn URL (e.g. linkedin.com/in/username)."
-      );
+    const check = validateLinkedInInputUrl(url, {
+      requiredMessage:
+        "Please enter a LinkedIn profile URL or handle before retrieving data.",
+      invalidMessage:
+        "Please provide a valid LinkedIn URL (e.g. linkedin.com/in/username).",
+    });
+    if ("error" in check) {
+      setError(check.error);
       return;
     }
 
@@ -185,84 +179,36 @@ export function useConnectLinkedInFlow({
       );
     }, 1200);
 
-    try {
-      const response = await apiFetchWithTimeout("/api/linkedin/retrieve", {
-        method: "POST",
-        timeoutMs: 30_000,
-        headers: {
-          "Content-Type": "application/json",
-          ...(accessToken.trim()
-            ? { Authorization: `Bearer ${accessToken.trim()}` }
-            : {}),
-        },
-        body: JSON.stringify({
-          url: normalized,
-          accessToken: accessToken.trim() || undefined,
-          resumeContext: resumeContext || undefined,
-        }),
-      });
+    const outcome = await requestLinkedInProfileRetrieval({
+      normalizedUrl: check.normalized,
+      accessToken,
+      resumeContext,
+    });
 
-      clearTimeout(t1);
-      clearTimeout(t2);
-      if (!isMountedRef.current) return;
+    clearTimeout(t1);
+    clearTimeout(t2);
+    if (!isMountedRef.current) return;
 
-      if (!response.ok) {
-        const parsedError = await parseApiErrorResponse(
-          response,
-          "Failed to retrieve profile data from LinkedIn."
-        );
-        setImportStep("idle");
-        if (response.status === 401 || parsedError.isAuthError) {
-          if (parsedError.requiresAuth) {
-            setError(
-              `LinkedIn OAuth token is invalid or expired. Please check your token or continue with handle synchronization.${parsedError.requestId ? ` (Ref: ${parsedError.requestId.slice(0, 12)})` : ""}`
-            );
-          } else {
-            setError(parsedError.userMessage);
-          }
-          return;
-        }
-        throw new ApiRequestError(parsedError);
-      }
-
-      const data = await response.json();
-      if (!isMountedRef.current) return;
-
-      if (data.success && data.formattedData) {
-        setImportStep("complete");
-        setImportProgress(100);
-        setCompletedSteps(["fetching", "syncing", "validating"]);
-        setProfileText(data.formattedData);
-        setRetrievalStatus(
-          data.source === "oauth_authenticated"
-            ? "Profile verified & retrieved via LinkedIn OAuth API."
-            : "Profile data retrieved and synthesized for ATS alignment."
-        );
-      }
-    } catch (err: any) {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      if (!isMountedRef.current) return;
+    if ("errorMessage" in outcome) {
       setImportStep("idle");
-      console.error("Profile retrieval error:", err);
-      setError(
-        extractApiErrorMessage(
-          err,
-          "Could not retrieve LinkedIn profile data. You can manually enter your headline below."
-        )
-      );
-    } finally {
-      if (isMountedRef.current) setIsRetrieving(false);
+      setError(outcome.errorMessage);
+    } else if (outcome.formattedData) {
+      setImportStep("complete");
+      setImportProgress(100);
+      setCompletedSteps(["fetching", "syncing", "validating"]);
+      setProfileText(outcome.formattedData);
+      if (outcome.statusMessage) setRetrievalStatus(outcome.statusMessage);
     }
+    setIsRetrieving(false);
   };
 
   const handleVerifyTrustScore = async () => {
-    const trimmed = url.trim();
-    const normalized = trimmed ? normalizeLinkedInUrl(trimmed) : "";
-    if (normalized && !isValidLinkedInProfileUrl(normalized)) {
-      setError(
-        "Please provide a valid LinkedIn profile URL (e.g. linkedin.com/in/your-name)."
-      );
+    const check = validateLinkedInInputUrl(url, {
+      invalidMessage:
+        "Please provide a valid LinkedIn profile URL (e.g. linkedin.com/in/your-name).",
+    });
+    if ("error" in check) {
+      setError(check.error);
       return;
     }
 
@@ -270,68 +216,51 @@ export function useConnectLinkedInFlow({
     setError(null);
     setRetrievalStatus("Performing verification against resume content...");
 
-    try {
-      const response = await apiFetchWithTimeout("/api/linkedin/verify-trust", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        timeoutMs: 15_000,
-        body: JSON.stringify({
-          linkedinUrl: normalized,
-          linkedinData: profileText.trim(),
-          resumeText: resumeContext,
-          resumeData: resumeData,
-        }),
-      });
-      if (!response.ok) {
-        const parsedError = await parseApiErrorResponse(
-          response,
-          "Failed to compute LinkedIn Trust Score."
-        );
-        throw new ApiRequestError(parsedError);
-      }
-      const data = await response.json();
-      if (!isMountedRef.current) return;
+    const outcome = await requestLinkedInTrustVerification({
+      normalizedUrl: check.normalized,
+      profileText,
+      resumeContext,
+      resumeData,
+    });
+    if (!isMountedRef.current) return;
 
-      setCredibilityScore(data.credibilityScore);
-      setTrustReport(data);
-      if (!profileText.trim() && data.synchronizedProfileData) {
-        setProfileText(data.synchronizedProfileData);
-      }
-      if (!url.trim() && data.normalizedUrl) {
-        setUrl(data.normalizedUrl);
-      }
-      setRetrievalStatus(
-        `Verification complete: ${data.credibilityScore}% Credibility Score (${data.credibilityTier})`
-      );
-      if (onVerificationComplete && typeof data.credibilityScore === "number") {
-        onVerificationComplete(data.credibilityScore, data);
-      }
-    } catch (err: any) {
-      if (!isMountedRef.current) return;
-      console.error("Trust score verification error:", err);
-      setError(extractApiErrorMessage(err, "Could not verify LinkedIn Trust Score."));
-    } finally {
-      if (isMountedRef.current) setIsVerifyingTrust(false);
-    }
-  };
-
-  const handleSave = () => {
-    const trimmed = url.trim();
-    if (!trimmed) {
-      setError("Please enter a LinkedIn profile URL or handle.");
+    if ("errorMessage" in outcome) {
+      setError(outcome.errorMessage);
+      setIsVerifyingTrust(false);
       return;
     }
 
-    const normalized = normalizeLinkedInUrl(trimmed);
-    if (!isValidLinkedInProfileUrl(normalized)) {
-      setError(
-        "Please provide a valid LinkedIn profile URL (e.g. linkedin.com/in/your-name)."
-      );
+    const data = outcome.data;
+    setCredibilityScore(data.credibilityScore);
+    setTrustReport(data);
+    if (!profileText.trim() && data.synchronizedProfileData) {
+      setProfileText(data.synchronizedProfileData);
+    }
+    if (!url.trim() && data.normalizedUrl) {
+      setUrl(data.normalizedUrl);
+    }
+    setRetrievalStatus(
+      `Verification complete: ${data.credibilityScore}% Credibility Score (${data.credibilityTier})`
+    );
+    if (onVerificationComplete && Number.isFinite(data.credibilityScore)) {
+      onVerificationComplete(data.credibilityScore, data);
+    }
+    setIsVerifyingTrust(false);
+  };
+
+  const handleSave = () => {
+    const check = validateLinkedInInputUrl(url, {
+      requiredMessage: "Please enter a LinkedIn profile URL or handle.",
+      invalidMessage:
+        "Please provide a valid LinkedIn profile URL (e.g. linkedin.com/in/your-name).",
+    });
+    if ("error" in check) {
+      setError(check.error);
       return;
     }
 
     setError(null);
-    onSave(normalized, profileText.trim(), credibilityScore ?? undefined);
+    onSave(check.normalized, profileText.trim(), credibilityScore ?? undefined);
     setSuccessNotice(true);
     scheduleTimer(() => {
       onClose();
