@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { apiFetchWithTimeout, isAbortError } from "../utils/apiError";
+import { isAbortError } from "../utils/apiError";
 import {
   AUDIT_HISTORY_STORAGE_KEY,
   buildFiveAuditTrendData,
@@ -15,31 +15,14 @@ import {
   VerificationAuditEntry,
   WEIGHT_STORAGE_KEY,
 } from "../utils/linkedinTrustEngine";
-
-const VERIFICATION_STEPS = [
-  {
-    progress: 35,
-    text: "2/5: Cross-referencing public headline & seniority level against resume...",
-  },
-  {
-    progress: 60,
-    text: "3/5: Reconciling work history dates, companies, and education credentials...",
-  },
-  {
-    progress: 85,
-    text: "4/5: Applying custom trust factor weights & auditing endorsements...",
-  },
-];
-
-function detectDarkTheme(): boolean {
-  if (typeof document === "undefined") return false;
-  const t = document.documentElement.getAttribute("data-theme");
-  return (
-    t === "figma-dark" ||
-    t === "quantum-5026" ||
-    document.documentElement.classList.contains("dark")
-  );
-}
+import {
+  buildVerificationAuditEntry,
+  detectDarkTheme,
+  extractCandidateVerificationInfo,
+  requestLinkedInTrustVerification,
+  safeWriteLocalStorage,
+  VERIFICATION_STEPS,
+} from "./linkedinVerificationUtils";
 
 export interface UseLinkedInVerificationStateOptions {
   isOpen: boolean;
@@ -109,11 +92,7 @@ export function useLinkedInVerificationState({
       hasMountedWeightsRef.current = true;
       return;
     }
-    try {
-      localStorage.setItem(WEIGHT_STORAGE_KEY, JSON.stringify(weights));
-    } catch {
-      // ignore storage errors
-    }
+    safeWriteLocalStorage(WEIGHT_STORAGE_KEY, weights);
   }, [weights]);
 
   useEffect(() => {
@@ -126,31 +105,13 @@ export function useLinkedInVerificationState({
       hasMountedAuditsRef.current = true;
       return;
     }
-    try {
-      localStorage.setItem(
-        AUDIT_HISTORY_STORAGE_KEY,
-        JSON.stringify(pastAudits)
-      );
-    } catch {
-      // ignore storage errors
-    }
+    safeWriteLocalStorage(AUDIT_HISTORY_STORAGE_KEY, pastAudits);
   }, [pastAudits]);
 
-  const candidateInfo: CandidateVerificationInfo = useMemo(() => {
-    const candidateName = resumeData?.name || "Candidate";
-    const targetRole =
-      resumeData?.targetRole ||
-      resumeData?.careerPath?.topRole ||
-      "Target Role";
-    const skills: string[] = Array.isArray(resumeData?.foundSkills)
-      ? resumeData.foundSkills
-      : [];
-    const timeline: Array<{ role: string; company: string; duration?: string }> =
-      Array.isArray(resumeData?.careerTimeline)
-        ? resumeData.careerTimeline
-        : [];
-    return { candidateName, targetRole, skills, timeline };
-  }, [resumeData]);
+  const candidateInfo: CandidateVerificationInfo = useMemo(
+    () => extractCandidateVerificationInfo(resumeData),
+    [resumeData]
+  );
 
   const normalizedWeights = useMemo(
     () => normalizeTrustWeights(weights),
@@ -196,25 +157,8 @@ export function useLinkedInVerificationState({
   const recordAuditSnapshot = (customScore?: number) => {
     const resolved = customScore ?? verificationResult.compositeTrustScore;
     if (resolved === null || !Number.isFinite(resolved)) return;
-    const scoreToRecord = Math.max(0, Math.min(100, Math.round(resolved)));
-    const timeLabel = new Date().toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    setPastAudits((prev) => [
-      ...prev.slice(-3),
-      {
-        id: `audit-${Date.now()}`,
-        auditLabel: "Audit #4",
-        timestamp: timeLabel,
-        credibilityScore: scoreToRecord,
-        endorsements: verificationResult.endorsementsScore,
-        workHistory: verificationResult.workHistoryScore,
-        education: verificationResult.educationScore,
-        identityRole: verificationResult.identityRoleScore,
-        note: "Verified snapshot",
-      },
-    ]);
+    const entry = buildVerificationAuditEntry(resolved, verificationResult);
+    setPastAudits((prev) => [...prev.slice(-3), entry]);
     setAuditSavedNotice(true);
     if (auditTimeoutRef.current) clearTimeout(auditTimeoutRef.current);
     auditTimeoutRef.current = setTimeout(() => {
@@ -269,20 +213,16 @@ export function useLinkedInVerificationState({
     verifyIntervalRef.current = interval;
 
     try {
-      const response = await apiFetchWithTimeout("/api/linkedin/verify-trust", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        timeoutMs: 15_000,
-        body: JSON.stringify({
+      const { finalUrl, finalProfile, resolvedScore } =
+        await requestLinkedInTrustVerification({
           linkedinUrl,
-          linkedinData: profileText,
+          profileText,
           resumeText,
           resumeData,
-          weights: normalizedWeights,
-        }),
-      });
-      const data = await response.json().catch(() => null);
+          normalizedWeights,
+          fallbackScore: verificationResult.compositeTrustScore,
+          signal: controller.signal,
+        });
       clearInterval(interval);
       if (!isMountedRef.current || controller.signal.aborted) return;
       setVerificationProgress(100);
@@ -290,17 +230,8 @@ export function useLinkedInVerificationState({
         "5/5: Real-time verification complete. Credibility score updated."
       );
 
-      const finalUrl = data?.normalizedUrl || linkedinUrl;
-      const finalProfile =
-        profileText.trim() || data?.synchronizedProfileData || "";
       if (!linkedinUrl.trim() && finalUrl) setLinkedinUrl(finalUrl);
       if (!profileText.trim() && finalProfile) setProfileText(finalProfile);
-
-      const resolvedScore =
-        typeof data?.credibilityScore === "number" &&
-        Number.isFinite(data.credibilityScore)
-          ? data.credibilityScore
-          : verificationResult.compositeTrustScore;
 
       if (typeof resolvedScore === "number") {
         recordAuditSnapshot(resolvedScore);
