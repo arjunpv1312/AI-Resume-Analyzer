@@ -98,9 +98,15 @@ export const SkillsGapAndKeywordPanel: React.FC<SkillsGapAndKeywordPanelProps> =
   const showMatchedSection =
     skillStatusFilter === "all" || skillStatusFilter === "matched";
 
-  const foundArr = result.atsAnalysis.jobKeywordsFound;
-  const missingArr = result.atsAnalysis.jobKeywordsMissing;
-  const hasKeywordTotals = Array.isArray(foundArr) && Array.isArray(missingArr);
+  const hasKeywordTotals =
+    Array.isArray(result.atsAnalysis.jobKeywordsFound) &&
+    Array.isArray(result.atsAnalysis.jobKeywordsMissing);
+  const foundArr = Array.isArray(result.atsAnalysis.jobKeywordsFound)
+    ? result.atsAnalysis.jobKeywordsFound
+    : [];
+  const missingArr = Array.isArray(result.atsAnalysis.jobKeywordsMissing)
+    ? result.atsAnalysis.jobKeywordsMissing
+    : [];
   const totalKeywords = hasKeywordTotals ? foundArr.length + missingArr.length : 0;
   const keywordMatchPct =
     totalKeywords > 0 ? Math.round((foundArr.length / totalKeywords) * 100) : 0;

@@ -167,7 +167,7 @@ export function buildGenerateAnalysisPrompt(params: AnalysisPromptParams): strin
         - Detailed Formatting Score: ${freshSim.formattingScore}/100
         - Bullet Point XYZ Quality Score: ${freshSim.bulletPointQualityScore}/100
         - Quantified Metrics Extracted (${freshSim.extractedMetrics.length}): ${freshSim.extractedMetrics.slice(0, 10).join(", ") || "None detected"}
-        - Strong Action Verbs Found (${freshSim.foundVerbs.length}): ${freshSim.foundVerbs.slice(0, 10).join(", ") || "None detected"}
+        - Strong Action Verbs Found (${(freshSim.foundVerbs || []).length}): ${(freshSim.foundVerbs || []).slice(0, 10).join(", ") || "None detected"}
         - Weak Passive Phrases Detected: ${freshSim.weakPhrasesFound.join(", ") || "None"}
         - Formatting & Structural Flags: ${freshSim.flags.join(" | ") || "None"}
         - Verified Resume Technical/Domain Skills: ${freshSim.topResumeKeywords.join(", ") || "N/A"}

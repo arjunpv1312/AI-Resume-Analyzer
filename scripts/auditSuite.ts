@@ -2501,7 +2501,7 @@ async function runSuite() {
 
     assert.ok(merged.overallScore >= 85 && merged.overallScore <= 99);
     assert.ok(merged.foundSkills.includes("Terraform"));
-    assert.ok(!merged.missingSkills.includes("Terraform"));
+    assert.ok(!(merged.missingSkills || []).includes("Terraform"));
     assert.deepEqual(merged.atsAnalysis.jobKeywordsMissing, ["Docker"]);
     assert.equal(merged.atsMetadata?.rawText, "TypeScript Terraform Kubernetes");
   });

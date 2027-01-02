@@ -209,6 +209,11 @@ async function startServer() {
       });
     });
 
+    // Avoid returning SPA HTML for legacy /favicon.ico browser probes (index.html serves /favicon.svg)
+    app.get("/favicon.ico", (_req, res) => {
+      return res.status(204).end();
+    });
+
     // Vite middleware for development
     let viteServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
     if (process.env.NODE_ENV !== "production") {
